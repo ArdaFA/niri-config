@@ -61,6 +61,12 @@ APP_ID = "dotfiles.settings"
 # bununla eşleşir. Gtk yüklenmeden önce ayarlanmalı, yoksa "settings" olur.
 GLib.set_prgname(APP_ID)
 from gi.repository import Gdk, GdkPixbuf, Gio, Gtk, Pango, PangoCairo  # noqa: E402
+try:                                    # GLib 2.86+: Gio.DesktopAppInfo'nun yeni yeri
+    gi.require_version("GioUnix", "2.0")
+    from gi.repository import GioUnix  # noqa: E402
+    DesktopAppInfo = GioUnix.DesktopAppInfo
+except (ValueError, ImportError):
+    DesktopAppInfo = Gio.DesktopAppInfo
 
 HOME = Path.home()
 BIN = Path(__file__).resolve().parent                 # theme, displays, night-light burada
@@ -592,6 +598,23 @@ def app_icon(app):
     return app.get_icon() or Gio.ThemedIcon.new("application-x-executable")
 
 
+def is_pickable(app, current=None):
+    """Seçicinin listesine girer mi? NoDisplay=true'lu dosyalar menülerde görünmez ama
+    geçerli işleyicidir (KDE'nin format bazlı okularApplication_*.desktop'ları gibi);
+    Hidden=true ise silinmiş sayılır. O anki varsayılan (current) her koşulda listede
+    kalır ki seçili görünsün."""
+    if app is current:
+        return True
+    if not isinstance(app, DesktopAppInfo):
+        return app.should_show()
+    if app.get_is_hidden():
+        return False
+    exe = app.get_string("TryExec")
+    if exe and shutil.which(exe) is None:
+        return False
+    return app.should_show() or app.get_nodisplay()
+
+
 class AppButton(Gtk.MenuButton):
     """Seçili uygulamanın simgesi ve adı; tıklayınca o türü açabilen uygulamaların listesi."""
 
@@ -622,7 +645,7 @@ class AppButton(Gtk.MenuButton):
         self.show_app(current)
         apps, seen = [], set()
         for app in ([current] if current else []) + list(Gio.AppInfo.get_all_for_type(mime)):
-            if app.get_id() in seen or not (app.should_show() or app is current):
+            if app.get_id() in seen or not is_pickable(app, current):
                 continue
             seen.add(app.get_id())
             apps.append(app)
@@ -1560,10 +1583,20 @@ def selftest():
         apps.mkdir()
         (apps / "b.desktop").write_text("[Desktop Entry]\nType=Application\nName=B\nExec=true %u\n"
                                         "MimeType=text/html;\n")
+        (apps / "nodisplay.desktop").write_text("[Desktop Entry]\nType=Application\nName=N\nExec=true %u\n"
+                                                "MimeType=text/html;\nNoDisplay=true\n")
+        (apps / "deleted.desktop").write_text("[Desktop Entry]\nType=Application\nName=D\nExec=true %u\n"
+                                              "MimeType=text/html;\nHidden=true\n")
         env = dict(os.environ, XDG_CONFIG_HOME=tmp, XDG_DATA_HOME=tmp, XDG_CURRENT_DESKTOP="niri")
         if shutil.which("gio"):
             out = subprocess.run(["gio", "mime", "text/html"], env=env, capture_output=True, text=True)
             assert "b.desktop" in out.stdout.splitlines()[0], out.stdout
+        # Seçici listesi: NoDisplay'li işleyici girer (okularApplication_pdf.desktop gibi),
+        # Hidden=girmez; seçili varsayılan her koşulda görünür.
+        nodisplay = DesktopAppInfo.new_from_filename(str(apps / "nodisplay.desktop"))
+        deleted = DesktopAppInfo.new_from_filename(str(apps / "deleted.desktop"))
+        assert is_pickable(nodisplay) and not is_pickable(deleted), "NoDisplay/Hidden ayrımı"
+        assert is_pickable(deleted, deleted)               # seçili varsayılan yine listelenir
     print("ok")
 
 
