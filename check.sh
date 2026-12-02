@@ -117,6 +117,37 @@ units() {
     systemd-analyze --user verify "$DOTFILES"/systemd/.config/systemd/user/*.service
 }
 
+# Repodaki her dosyanın ~ altında bağlantısı var mı (install.sh, stow). Repoya yeni bir dosya
+# eklenip install.sh yeniden çalıştırılmazsa onu kullanan düğme sessizce hiçbir şey yapmaz
+# (2 Aralık 2026: ~/.local/bin/session yoktu → Quick settings → Restart / Shut down).
+installed_here() {
+    [[ "$(realpath "$HOME/.config/niri/config.kdl" 2>/dev/null)" == \
+       "$(realpath "$DOTFILES/niri/.config/niri/config.kdl")" ]]
+}
+
+links() {
+    python3 -I - "$DOTFILES" <<'EOF'
+import os, re, sys
+from pathlib import Path
+repo, home = Path(sys.argv[1]), Path.home()
+packages = re.search(r'^PACKAGES="([^"]*)"', (repo / "install.sh").read_text(), re.M).group(1)
+missing = []
+for pkg in packages.split():
+    root = repo / pkg
+    for top, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d != "__pycache__"]       # install.sh: --ignore=__pycache__
+        for name in files:
+            src = Path(top) / name
+            rel = src.relative_to(root)
+            if (home / rel).resolve() != src.resolve():
+                missing.append(f"~/{rel}")
+if missing:
+    print("not linked yet; run ./install.sh --skip-packages --skip-fonts:")
+    print("\n".join("  " + m for m in sorted(missing)))
+    sys.exit(1)
+EOF
+}
+
 # mako'nun config kontrol seçeneği yok: izole bir D-Bus'ta, Wayland'a bağlanamayacak
 # şekilde başlatılır; config'i okuyup "display" hatasıyla durursa config geçerlidir.
 mako_conf() {
@@ -220,5 +251,10 @@ check "session services"  python3 -I "$DOTFILES/bin/.local/bin/session" selftest
 check_if desktop-file-validate "desktop entries" desktop-file-validate "$DOTFILES"/bin/.local/share/applications/*.desktop
 check "presets"           presets
 check_if systemd-analyze "systemd units" units
+if installed_here; then
+    check "installed links"   links
+else
+    printf '  skip  installed links (this copy is not installed in %s)\n' "$HOME"
+fi
 
 exit $FAILED

@@ -17,7 +17,8 @@
 
 set -u
 
-SESSION="$HOME/.local/bin/session"
+# Repodaki gerçek klasörden (bağlantısı olmasa da bulunsun; bkz. quick-settings).
+SESSION="$(dirname "$(readlink -f "$0")")/session"
 SIGNAL=10   # Waybar config.jsonc → custom/night → "signal"
 # Saatleri değiştirmek: buradaki iki değer + night-light-auto.timer + settings → NIGHT_FROM/UNTIL
 ON_AT=1900

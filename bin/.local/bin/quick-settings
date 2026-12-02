@@ -20,7 +20,10 @@
 set -u
 
 PP=net.hadess.PowerProfiles      # tuned-ppd'nin sunduğu güç profili arayüzü (şifre istemez)
-BIN="$HOME/.local/bin"
+# Kardeş betikler (session, osd, night-light…) bu dosyanın repodaki gerçek klasöründen çağrılır,
+# ~/.local/bin'den değil: repoya sonradan eklenen bir betiğin bağlantısı henüz yoksa da bulunur
+# (2 Aralık 2026: ~/.local/bin/session yoktu, Restart ve Shut down hiçbir şey yapmıyordu).
+BIN=$(dirname "$(readlink -f "$0")")
 
 bool() {  # komut başarılıysa true, değilse false yazar
     if "$@" >/dev/null 2>&1; then echo true; else echo false; fi
