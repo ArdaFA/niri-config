@@ -12,7 +12,7 @@ the font= / font-family= / size lines of the repo files and the components
 pick them up the way they already pick up colors: foot, fuzzel and swaylock
 keep the old font in what is already open and use the new one on the next
 start, alacritty and Waybar watch their files (open windows switch instantly),
-swaync is nudged, the launcher service is restarted; swaylock's whole config
+swaync is nudged, the launcher and dock services are restarted; swaylock's whole config
 is re-rendered by `theme` from its template. Settings → Appearance → Font is
 the front end of this command.
 """
@@ -72,6 +72,7 @@ CSS_FILES = (
     "bin/.local/bin/launcher",               # arama penceresi (CSS betikte)
     "bin/.local/bin/media-popup",            # medya adası
     "bin/.local/bin/calendar-popup",         # takvim penceresi
+    "bin/.local/bin/dock",                   # dock (ipuçları ve sağ tık menüsü)
     "bin/.local/bin/settings",               # ayar penceresi (yeniden açınca alır)
 )
 SWAYLOCK_TEMPLATE = REPO / "themes" / "templates" / "swaylock.conf"
@@ -217,6 +218,7 @@ def apply(font_key):
         subprocess.run(["swaync-client", "--reload-css", "--skip-wait"],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     session("try-restart", "launcher")
+    session("try-restart", "dock")
     # Waybar: ana style.css'i zaten kendisi izler (reload_style_on_change);
     # emin olmak için temanın renk dosyasına da dokunulur — @import zinciri
     # yeniden okununca ana dosya da yeniden okunur.

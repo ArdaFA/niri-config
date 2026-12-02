@@ -6,7 +6,7 @@
   displays auto                       forget this monitor (niri default: right of the laptop)
   displays list                       remembered monitors (* = connected now)
   displays apply                      rewrite the niri file from the saved choices
-  displays watch                      restart Waybar when a monitor is plugged in
+  displays watch                      restart Waybar and the dock when a monitor is plugged in
                                       (the displays-watch service runs this)
 
 Every monitor is remembered by make, model and serial, so each one keeps its
@@ -297,10 +297,12 @@ def cmd_watch():
                 watch.update(outputs - {None}, time.monotonic())
         added = watch.due(time.monotonic())
         if added:
-            print(f"displays: {', '.join(sorted(added))} plugged in; restarting Waybar",
+            print(f"displays: {', '.join(sorted(added))} plugged in; restarting Waybar and the dock",
                   file=sys.stderr, flush=True)
-            subprocess.run([str(BIN / "session"), "try-restart", "waybar"],
-                           timeout=60, check=False)
+            # Dock da GTK3 + layer-shell: aynı sorun ona da olabilir (yeni ekranda görünmez kalır).
+            for service in ("waybar", "dock"):
+                subprocess.run([str(BIN / "session"), "try-restart", service],
+                               timeout=60, check=False)
 
 
 def selftest():

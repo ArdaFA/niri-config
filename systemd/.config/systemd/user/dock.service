@@ -1,0 +1,14 @@
+# Alttaki dock — yalnızca niri oturumu. Boş workspace'te, genel bakışta (Super+O) ve fare ekranın
+# alt kenarına itilince görünür; pencerelerden yer almaz. Ayrıntı: ~/.local/bin/dock --help
+# Ayrıntılı günlük için: systemctl --user edit dock → Environment=DOCK_DEBUG=1
+
+[Unit]
+Description=App dock for the niri session (shows up when needed)
+PartOf=graphical-session.target
+After=graphical-session.target
+Requisite=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/dock daemon
+Restart=on-failure
+RestartSec=1

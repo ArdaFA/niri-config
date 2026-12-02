@@ -1,10 +1,10 @@
-# Monitör takılınca Waybar'ı yeniden başlatır — yalnızca niri oturumu.
+# Monitör takılınca Waybar'ı ve dock'u yeniden başlatır — yalnızca niri oturumu.
 # Waybar 0.14 yeni takılan ekranda barı bazen çizmiyor ama yerini ayırıyor (ekranın üstünde bar
 # yüksekliğinde boş bir şerit kalıyor). Ayrıntı: ~/.local/bin/displays (watch).
 # Günlük: journalctl --user -u displays-watch
 
 [Unit]
-Description=Restart Waybar when a monitor is plugged in (niri session)
+Description=Restart Waybar and the dock when a monitor is plugged in (niri session)
 PartOf=graphical-session.target
 After=graphical-session.target
 Requisite=graphical-session.target

@@ -1,0 +1,1048 @@
+#!/usr/bin/env python3
+"""dock — app dock at the bottom of the screen that shows up only when needed.
+
+  dock daemon          run the dock (the dock service does this)
+  dock pin APP         keep APP in the dock (desktop file id or name, e.g. org.kde.dolphin)
+  dock unpin APP       stop keeping it there
+  dock list            what the dock shows now
+  dock selftest        check the rules (check.sh)
+
+The dock never takes space from windows. It shows up
+  - on an empty workspace,
+  - in the overview (Super+O or the top-left corner),
+  - when you push the mouse against the bottom edge of the screen,
+and goes away when a window opens there or the mouse leaves it.
+
+Left click: go to the app's window (click again: its next window) or start it.
+Middle click: new window. Right click: pin, unpin, don't suggest, new window, close.
+"""
+# Not: Ekranda görünen metinler İngilizce; yorumlar Türkçe.
+#
+# Ne gösterir: önce sabitlenenler (sağ tık → Pin to dock), sonra en çok kullanılanlar
+# (toplam MAX_APPS'e kadar), bir çizginin ardından da listede olmayan ama açık penceresi olan
+# uygulamalar. Açık uygulamanın altında nokta, odaktakinin altında uzun çizgi.
+#
+# "En çok kullanılan" pencere odak süresinden: hangi uygulamanın penceresi ne kadar odakta
+# kaldıysa (her seferinde en fazla FOCUS_CAP saniye sayılır, bilgisayar başında değilken
+# şişmesin) o kadar puan; puanlar HALF_LIFE'ta yarıya iner, eski alışkanlıklar söner.
+# İlk açılışta arama penceresinin (launcher) açma geçmişinden başlar.
+# Dosyalar: ~/.local/state/dock/{state.json (pinned, hidden), usage.json}
+#
+# Görünme: her monitörde bir dock penceresi (gtk-layer-shell, üst katman, yer ayırmaz).
+# Pencerenin boyu hiç değişmez (niri büyüyen katman yüzeyine kare göndermeyi bırakıyor, bkz.
+# media-popup); dock içerideki Gtk.Revealer ile aşağıdan kayar. Gizliyken pencerenin yalnızca
+# en alttaki TRIGGER piksellik şeridi fareyi alır (input region), geri kalanı tıklamaları
+# alttaki pencerelere geçirir. Fare şeritte HOVER_DELAY kadar durursa dock çıkar.
+# Boş workspace / genel bakış durumu niri'nin olay akışından (event-stream) gelir.
+
+import json
+import math
+import os
+import shlex
+import signal
+import socket
+import sys
+import time
+from pathlib import Path
+
+import gi  # noqa: E402
+
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib  # noqa: E402
+
+try:                                    # GLib 2.86+: Gio.DesktopAppInfo'nun yeni yeri
+    gi.require_version("GioUnix", "2.0")
+    from gi.repository import GioUnix  # noqa: E402
+    DesktopAppInfo = GioUnix.DesktopAppInfo
+except (ValueError, ImportError):
+    DesktopAppInfo = Gio.DesktopAppInfo
+
+STATE_HOME = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+STATE_DIR = STATE_HOME / "dock"
+STATE_FILE = STATE_DIR / "state.json"            # {"pinned": [...], "hidden": [...]}
+USAGE_FILE = STATE_DIR / "usage.json"            # {desktop id: [dakika, son zaman]}
+LAUNCHER_HISTORY = STATE_HOME / "launcher" / "history.json"
+THEME_CSS = STATE_HOME / "theme" / "panel.css"
+
+MAX_APPS = 8          # sabitler + sık kullanılanlar (sabit sayısı fazlaysa hepsi, en çok MAX_PINNED)
+MAX_PINNED = 12
+MAX_OPEN = 6          # çizginin sağındaki açık uygulamalar
+ICON = 32             # simge boyu (mantıksal piksel)
+CELL = ICON + 16      # bir düğmenin genişliği: simge + iç boşluk + aralık
+MARGIN = 8            # dock ile ekranın alt kenarı arası
+SHADOW = 14           # gölge için kutunun çevresinde bırakılan saydam alan
+TRIGGER = 2           # gizliyken fareyi yakalayan şeridin yüksekliği
+WIDTH = (MAX_PINNED + MAX_OPEN) * CELL + 2 * SHADOW + 40
+HEIGHT = ICON + 30 + MARGIN + SHADOW
+
+HOVER_DELAY = 250     # ms: fare alt kenarda bu kadar durunca çıkar (geçerken açılmasın)
+HIDE_DELAY = 400      # ms: fare çıktıktan sonra
+EMPTY_DELAY = 150     # ms: boş workspace'e geçince (workspace'ler arasında hızla gezerken yanıp sönmesin)
+LAUNCH_FEEDBACK = 4   # s: tıklanan uygulama bu kadar "açılıyor" görünür (penceresi gelene kadar)
+SAVE_EVERY = 300      # s: kullanım puanları bu aralıkla diske yazılır
+
+DEBUG = bool(os.environ.get("DOCK_DEBUG"))   # journalctl --user -u dock
+
+HALF_LIFE = 14 * 86400
+FOCUS_CAP = 600       # s
+TERMINAL = "alacritty"   # Terminal=true uygulamalar (launcher'daki gibi)
+
+
+# ── Saf yardımcılar (selftest bunları sınar) ──────────────────────────────
+
+def debug(*parts):
+    if DEBUG:
+        print(f"{time.monotonic():.3f}", *parts, file=sys.stderr, flush=True)
+
+
+def decayed(entry, now):
+    """[dakika, son zaman] → bugünkü değeri (HALF_LIFE'ta yarıya iner)."""
+    if not entry:
+        return 0.0
+    minutes, last = entry
+    return minutes * 0.5 ** (max(0.0, now - last) / HALF_LIFE)
+
+
+def add_usage(usage, app, seconds, now):
+    if not app or seconds <= 0:
+        return
+    usage[app] = [decayed(usage.get(app), now) + min(seconds, FOCUS_CAP) / 60, now]
+
+
+def launcher_bonus(entry, now):
+    """Arama penceresinin [kaç kez, son zaman] kaydı → dakika cinsinden küçük bir katkı."""
+    if not entry:
+        return 0.0
+    count, last = entry
+    age = now - last
+    weight = 1.0 if age < 3 * 86400 else 0.7 if age < 14 * 86400 else 0.4
+    return min(30.0, 10 * math.log2(1 + count)) * weight / 3
+
+
+def seed_usage(launcher_apps):
+    """İlk açılış: arama penceresinden açılan her uygulama 5 dakika kullanılmış sayılır."""
+    return {app: [5.0 * count, last] for app, (count, last) in launcher_apps.items()}
+
+
+def rank(candidates, usage, launcher_apps, now, name=lambda a: a):
+    return sorted(candidates, key=lambda a: (-(decayed(usage.get(a), now)
+                                               + launcher_bonus(launcher_apps.get(a), now)),
+                                             name(a).lower()))
+
+
+def dock_items(pinned, ranked, running, hidden, max_apps=MAX_APPS, max_open=MAX_OPEN):
+    """(çizginin solu, sağı). Sol: sabitler + sık kullanılanlar; sağ: soldakilerin dışında
+    açık olanlar. running: açık uygulamalar, pencere sırasıyla."""
+    main = list(dict.fromkeys(pinned))[:MAX_PINNED]
+    for app in ranked:
+        if len(main) >= max_apps:
+            break
+        if app not in main and app not in hidden:
+            main.append(app)
+    extra = [a for a in dict.fromkeys(running) if a not in main][:max_open]
+    return main, extra
+
+
+def window_app_keys(app_id):
+    """niri app_id'sinden .desktop eşleştirme anahtarları (launcher'daki kuralın aynısı)."""
+    a = (app_id or "").lower()
+    return [k for k in (a, a.removesuffix(".desktop"), a.rsplit(".", 1)[-1]) if k]
+
+
+def focus_time(w):
+    ts = w.get("focus_timestamp") or {}
+    return (ts.get("secs", 0), ts.get("nanos", 0))
+
+
+def next_window(windows, focused_id):
+    """Uygulamanın simgesine tıklayınca odaklanacak pencere: odak başka uygulamadaysa onun
+    en son kullanılan penceresi, zaten bu uygulamadaysa sıradaki (döner)."""
+    if not windows:
+        return None
+    ids = sorted(w["id"] for w in windows)
+    if focused_id in ids:
+        return ids[(ids.index(focused_id) + 1) % len(ids)]
+    return max(windows, key=focus_time)["id"]
+
+
+def read_json(path, default):
+    try:
+        data = json.loads(path.read_text())
+        return data if isinstance(data, type(default)) else default
+    except (OSError, ValueError):
+        return default
+
+
+def write_json(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
+    tmp.replace(path)
+
+
+def load_state():
+    state = read_json(STATE_FILE, {})
+    return {"pinned": [a for a in state.get("pinned", []) if isinstance(a, str)],
+            "hidden": [a for a in state.get("hidden", []) if isinstance(a, str)]}
+
+
+_launcher_cache = (None, {})
+
+
+def launcher_apps():
+    """Arama penceresinin açma geçmişi; dosya değişmedikçe yeniden okunmaz."""
+    global _launcher_cache
+    try:
+        mtime = LAUNCHER_HISTORY.stat().st_mtime_ns
+    except OSError:
+        return {}
+    if _launcher_cache[0] != mtime:
+        apps = read_json(LAUNCHER_HISTORY, {}).get("apps", {})
+        _launcher_cache = (mtime, {k: v for k, v in apps.items()
+                                   if isinstance(v, list) and len(v) == 2})
+    return _launcher_cache[1]
+
+
+def launch_command(info):
+    """Bir .desktop uygulamasını başlatan komut (launcher'daki gibi): Terminal=true ise
+    terminalin içinde, değilse `gio launch` (DBusActivatable, %U gibi ayrıntıları GLib çözer)."""
+    if info is None:
+        return None
+    if info.get_boolean("Terminal"):
+        try:
+            argv = [a for a in shlex.split(info.get_commandline() or "")
+                    if not (a.startswith("%") and len(a) == 2)]
+        except ValueError:
+            return None
+        return [TERMINAL, "-e", *argv] if argv else None
+    return ["gio", "launch", info.get_filename()]
+
+
+# ── niri ──────────────────────────────────────────────────────────────────
+
+def niri_socket():
+    path = os.environ.get("NIRI_SOCKET")
+    if not path:
+        sys.exit("dock: NIRI_SOCKET is not set (is this a niri session?)")
+    return path
+
+
+def niri_request(req):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(2)
+        s.connect(niri_socket())
+        s.sendall((json.dumps(req) + "\n").encode())
+        line = s.makefile("rb").readline()
+    try:
+        return json.loads(line).get("Ok")
+    except (ValueError, AttributeError):
+        return None
+
+
+def niri_action(name, **args):
+    try:
+        niri_request({"Action": {name: args}})
+    except OSError:
+        pass
+
+
+# ── Uygulamalar ───────────────────────────────────────────────────────────
+
+class Apps:
+    """Kurulu .desktop uygulamaları ve niri pencerelerinin hangisine ait olduğu."""
+
+    def __init__(self):
+        self.reload()
+
+    def reload(self):
+        self.by_id, best = {}, {}
+        for info in Gio.AppInfo.get_all():
+            if not isinstance(info, DesktopAppInfo) or not info.get_id():
+                continue
+            aid = info.get_id()
+            self.by_id[aid] = info
+            # Öncelik: menüde görünen önce; sonra .desktop adı > StartupWMClass > çalıştırılan
+            # dosya (foot'un app_id'si "foot": foot-server.desktop da `foot` çalıştırıyor).
+            for kind, key in enumerate((aid.removesuffix(".desktop").lower(),
+                                        (info.get_startup_wm_class() or "").lower(),
+                                        os.path.basename(info.get_executable() or "").lower())):
+                prio = (not info.should_show(), kind, aid)
+                if key and (key not in best or prio < best[key][0]):
+                    best[key] = (prio, aid)
+        self.keys = {key: aid for key, (_prio, aid) in best.items()}
+
+    def shown(self, aid):
+        info = self.by_id.get(aid)
+        return info is not None and info.should_show()
+
+    def for_window(self, app_id):
+        for key in window_app_keys(app_id):
+            if key in self.keys:
+                return self.keys[key]
+        return "window:" + (app_id or "?")       # .desktop'u bulunamayan pencere
+
+    def name(self, key):
+        info = self.by_id.get(key)
+        return info.get_name() if info else key.removeprefix("window:")
+
+    def resolve(self, text):
+        """Komut satırından: "org.kde.dolphin", "org.kde.dolphin.desktop" ya da "Dolphin"."""
+        t = text.strip()
+        for cand in (t, t + ".desktop"):
+            if cand in self.by_id:
+                return cand
+        low = t.lower()
+        found = [aid for aid, info in self.by_id.items()
+                 if info.should_show() and (info.get_name() or "").lower() == low]
+        return found[0] if len(found) == 1 else None
+
+
+# ── Dock'un durumu (pencereler, workspace'ler, kullanım) ──────────────────
+
+class Model:
+    def __init__(self, apps):
+        self.apps = apps
+        self.windows, self.workspaces = {}, {}
+        self.overview = False
+        self.state = load_state()
+        self.usage = read_json(USAGE_FILE, {})
+        if not USAGE_FILE.exists():
+            self.usage = seed_usage(launcher_apps())
+        self.usage_dirty = False
+        self.focus_app, self.focus_since = None, time.time()
+        self.last_app = None                     # genel bakışta niri odağı boşaltır; vurgu kalsın
+        self.launching = {}                      # uygulama → tıklandığı zaman
+
+    # niri olayları
+    def on_event(self, event):
+        kind, data = next(iter(event.items()))
+        if kind == "WorkspacesChanged":
+            self.workspaces = {w["id"]: w for w in data["workspaces"]}
+        elif kind == "WorkspaceActivated":
+            ws = self.workspaces.get(data["id"])
+            if ws:
+                for other in self.workspaces.values():
+                    if other["output"] == ws["output"]:
+                        other["is_active"] = other is ws
+                    if data.get("focused"):
+                        other["is_focused"] = other is ws
+        elif kind == "WindowsChanged":
+            self.windows = {w["id"]: w for w in data["windows"]}
+        elif kind == "WindowOpenedOrChanged":
+            w = data["window"]
+            if w.get("is_focused"):
+                for other in self.windows.values():
+                    other["is_focused"] = False
+            self.windows[w["id"]] = w
+            self.launching.pop(self.apps.for_window(w.get("app_id")), None)
+        elif kind == "WindowClosed":
+            self.windows.pop(data["id"], None)
+        elif kind == "WindowFocusChanged":
+            for w in self.windows.values():
+                w["is_focused"] = w["id"] == data.get("id")
+        elif kind == "WindowFocusTimestampChanged":
+            w = self.windows.get(data["id"])
+            if w:
+                w["focus_timestamp"] = data.get("focus_timestamp")
+        elif kind == "OverviewOpenedOrClosed":
+            self.overview = bool(data.get("is_open"))
+        else:
+            return False
+        self.track_focus()
+        return True
+
+    def focused_window(self):
+        return next((w for w in self.windows.values() if w.get("is_focused")), None)
+
+    def track_focus(self, now=None):
+        now = now or time.time()
+        w = self.focused_window()
+        app = self.apps.for_window(w.get("app_id")) if w else None
+        if app:
+            self.last_app = app
+        if app != self.focus_app:
+            if self.focus_app and not self.focus_app.startswith("window:"):
+                add_usage(self.usage, self.focus_app, now - self.focus_since, now)
+                self.usage_dirty = True
+            self.focus_app, self.focus_since = app, now
+
+    def save_usage(self):
+        self.track_focus()
+        if self.focus_app and not self.focus_app.startswith("window:"):
+            now = time.time()                    # süren odak da sayılsın, sonra baştan başlasın
+            add_usage(self.usage, self.focus_app, now - self.focus_since, now)
+            self.focus_since, self.usage_dirty = now, True
+        if self.usage_dirty:
+            try:
+                write_json(USAGE_FILE, self.usage)
+                self.usage_dirty = False
+            except OSError:
+                pass
+        return True
+
+    # türetilenler
+    def focused_output(self):
+        return next((w["output"] for w in self.workspaces.values() if w.get("is_focused")), None)
+
+    def output_empty(self, output):
+        ws = next((w for w in self.workspaces.values()
+                   if w["output"] == output and w.get("is_active")), None)
+        return ws is not None and not any(w.get("workspace_id") == ws["id"]
+                                          for w in self.windows.values())
+
+    def app_windows(self, key):
+        return [w for w in self.windows.values() if self.apps.for_window(w.get("app_id")) == key]
+
+    def running(self):
+        return [self.apps.for_window(w.get("app_id"))
+                for w in sorted(self.windows.values(), key=lambda w: w["id"])]
+
+    def items(self, now=None):
+        now = now or time.time()
+        hist = launcher_apps()
+        candidates = {a for a in set(self.usage) | set(hist) if self.apps.shown(a)}
+        ranked = rank(candidates, self.usage, hist, now, self.apps.name)
+        pinned = [a for a in self.state["pinned"] if a in self.apps.by_id]
+        return dock_items(pinned, ranked, self.running(), set(self.state["hidden"]))
+
+    def set_state(self, pinned=None, hidden=None):
+        if pinned is not None:
+            self.state["pinned"] = pinned
+        if hidden is not None:
+            self.state["hidden"] = hidden
+        write_json(STATE_FILE, self.state)
+
+
+# ── Arayüz ────────────────────────────────────────────────────────────────
+
+CSS = b"""
+.dock-window { background: transparent; }
+.dock {
+    background: @panel_bg;
+    border: 1px solid @panel_border;
+    border-radius: 14px;
+    padding: 5px 6px 3px 6px;
+    box-shadow: 0 4px 12px alpha(black, 0.28);
+}
+.dock button {
+    all: unset;
+    padding: 4px 6px 2px 6px;
+    margin: 0 2px;
+    border-radius: 10px;
+}
+.dock button:hover { background: @panel_overlay; }
+.dock button.launching image { opacity: 0.45; }
+.dock .dot {
+    min-width: 4px;
+    min-height: 3px;
+    margin-top: 3px;
+    border-radius: 2px;
+    background: transparent;
+}
+.dock .running .dot { background: @panel_subtle; }
+.dock .focused .dot { background: @panel_accent; min-width: 14px; }
+.dock .separator {
+    min-width: 1px;
+    margin: 8px 5px 10px 5px;
+    background: @panel_overlay;
+}
+menu {
+    background: @panel_bg;
+    color: @panel_fg;
+    border: 1px solid @panel_border;
+    padding: 4px;
+}
+menu menuitem { padding: 4px 12px; border-radius: 6px; }
+menu menuitem:hover { background: @panel_overlay; color: @panel_fg; }
+tooltip { background: @panel_bg; color: @panel_fg; border: 1px solid @panel_border; }
+tooltip *, menu * { font-family: "Departure Mono", monospace; font-size: 11px; }
+"""
+
+# panel.css yoksa (ör. theme hiç çalışmadıysa) kullanılacak renkler (media-popup'takiyle aynı).
+FALLBACK_COLORS = b"""
+@define-color panel_bg #1d1a21;
+@define-color panel_surface #26222b;
+@define-color panel_overlay #332d39;
+@define-color panel_fg #ede4ea;
+@define-color panel_muted #6f6577;
+@define-color panel_subtle #a397a8;
+@define-color panel_accent #f4a7b9;
+@define-color panel_border #f4a7b9;
+"""
+
+
+def run_daemon():
+    # Katman penceresi yalnızca Wayland'de anlamlı; X11'e düşüp normal pencere açmasın.
+    os.environ["GDK_BACKEND"] = "wayland"
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("GtkLayerShell", "0.1")
+    import cairo
+    from gi.repository import Gdk, Gtk, GtkLayerShell
+
+    try:  # PyGObject 3.52+ (FreeBSD) eski adı eskimiş sayar; Fedora 43'teki sürümde yeni ad yok.
+        gi.require_version("GLibUnix", "2.0")
+        from gi.repository import GLibUnix
+        unix_signal_add = GLibUnix.signal_add
+    except (ValueError, ImportError, AttributeError):
+        unix_signal_add = GLib.unix_signal_add
+
+    class Dock:
+        """Bir monitördeki dock penceresi."""
+
+        def __init__(self, ctl, monitor):
+            self.ctl, self.monitor = ctl, monitor
+            self.output = None
+            self.auto = self.inside = self.hovered = self.menu_open = False
+            self.keys = None
+            self.input_rect = None
+            self.timers = {}
+            self.menu = None
+
+            win = self.win = Gtk.Window()
+            win.get_style_context().add_class("dock-window")
+            GtkLayerShell.init_for_window(win)
+            GtkLayerShell.set_namespace(win, "dock")
+            GtkLayerShell.set_layer(win, GtkLayerShell.Layer.TOP)
+            GtkLayerShell.set_keyboard_mode(win, GtkLayerShell.KeyboardMode.NONE)
+            GtkLayerShell.set_anchor(win, GtkLayerShell.Edge.BOTTOM, True)
+            GtkLayerShell.set_monitor(win, monitor)
+            win.set_size_request(WIDTH, HEIGHT)
+            win.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
+            win.connect("enter-notify-event", self.on_enter)
+            win.connect("leave-notify-event", self.on_leave)
+
+            outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            self.revealer = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_UP,
+                                         transition_duration=160)
+            self.revealer.set_halign(Gtk.Align.CENTER)
+            self.revealer.set_valign(Gtk.Align.END)
+            self.revealer.set_vexpand(True)
+            self.box = Gtk.Box()
+            self.box.get_style_context().add_class("dock")
+            # Gtk margin'leri (CSS'inkinden farklı olarak) kutunun alanına dahil değil:
+            # input region'ı kutunun kendisiyle hesaplamak için.
+            self.box.set_margin_bottom(MARGIN)
+            for side in ("top", "start", "end"):
+                getattr(self.box, f"set_margin_{side}")(SHADOW)
+            self.revealer.add(self.box)
+            outer.pack_end(self.revealer, True, True, 0)
+            win.add(outer)
+            self.revealer.connect("notify::child-revealed", lambda *a: self.update_input())
+            self.revealer.connect("size-allocate", lambda *a: GLib.idle_add(self.update_input))
+            win.show_all()
+
+        def destroy(self):
+            for t in self.timers.values():
+                GLib.source_remove(t)
+            self.timers.clear()
+            self.win.destroy()
+
+        # ── zamanlayıcılar ──
+        def later(self, name, ms, fn):
+            self.cancel(name)
+
+            def fire():
+                self.timers.pop(name, None)
+                fn()
+                return False
+            self.timers[name] = GLib.timeout_add(ms, fire)
+
+        def cancel(self, name):
+            t = self.timers.pop(name, None)
+            if t:
+                GLib.source_remove(t)
+
+        # ── görünürlük ──
+        def set_auto(self, want, immediate=False):
+            if want and not self.auto:
+                if immediate:
+                    self.cancel("auto")
+                    self.auto = True
+                    self.refresh()
+                elif "auto" not in self.timers:
+                    self.later("auto", EMPTY_DELAY, lambda: self._auto_on())
+            elif not want:
+                self.cancel("auto")
+                if self.auto:
+                    self.auto = False
+                    self.refresh()
+
+        def _auto_on(self):
+            self.auto = True
+            self.refresh()
+
+        def visible(self):
+            return self.auto or self.hovered or self.menu_open
+
+        def refresh(self):
+            want = self.visible()
+            if self.revealer.get_reveal_child() != want:
+                self.revealer.set_reveal_child(want)
+            GLib.idle_add(self.update_input)
+
+        def update_input(self):
+            """Gizliyken yalnızca alttaki şerit, açıkken kutu ve altındaki boşluk fareyi alır."""
+            win = self.win
+            if not win.get_realized():
+                return False
+            pos = self.revealer.translate_coordinates(win, 0, 0)
+            if pos is None:
+                return False
+            rx = pos[0]
+            rw = max(1, self.revealer.get_allocated_width())
+            h = win.get_allocated_height()
+            if self.revealer.get_reveal_child() and self.revealer.get_child_revealed():
+                by = (self.box.translate_coordinates(win, 0, 0) or (0, h - TRIGGER))[1]
+                rect = (rx + SHADOW, by, max(1, rw - 2 * SHADOW), h - by)
+            else:
+                rect = (rx + SHADOW, h - TRIGGER, max(1, rw - 2 * SHADOW), TRIGGER)
+            if rect != self.input_rect:
+                self.input_rect = rect
+                win.input_shape_combine_region(cairo.Region(cairo.RectangleInt(*rect)))
+            return False
+
+        def on_enter(self, _w, ev):
+            if ev.detail == Gdk.NotifyType.INFERIOR:
+                return False
+            self.inside = True
+            self.cancel("leave")
+            if self.visible():
+                self.hovered = True              # fare üstündeyken kendiliğinden kapanmasın
+            else:
+                self.later("hover", HOVER_DELAY, self._hover_on)
+            return False
+
+        def _hover_on(self):
+            if self.inside:
+                self.hovered = True
+                self.refresh()
+
+        def on_leave(self, _w, ev):
+            if ev.detail == Gdk.NotifyType.INFERIOR:
+                return False
+            self.inside = False
+            self.cancel("hover")
+            self.later("leave", HIDE_DELAY, self._hover_off)
+            return False
+
+        def _hover_off(self):
+            if not self.inside and not self.menu_open:
+                self.hovered = False
+                self.refresh()
+
+        # ── içerik ──
+        def set_items(self, main, extra, model):
+            keys = (tuple(main), tuple(extra))
+            if keys != self.keys:
+                self.keys = keys
+                for child in self.box.get_children():
+                    child.destroy()
+                self.buttons = {}
+                for key in main:
+                    self.box.pack_start(self.make_button(key), False, False, 0)
+                if extra:
+                    sep = Gtk.Box()
+                    sep.get_style_context().add_class("separator")
+                    self.box.pack_start(sep, False, False, 0)
+                    for key in extra:
+                        self.box.pack_start(self.make_button(key), False, False, 0)
+                self.box.show_all()
+            self.update_states(model)
+
+        def make_button(self, key):
+            apps = self.ctl.apps
+            info = apps.by_id.get(key)
+            icon = info.get_icon() if info else None
+            if icon is None:
+                name = key.removeprefix("window:")
+                theme = Gtk.IconTheme.get_default()
+                icon = Gio.ThemedIcon.new(name if theme.has_icon(name)
+                                          else "application-x-executable")
+            image = Gtk.Image.new_from_gicon(icon, Gtk.IconSize.DIALOG)
+            image.set_pixel_size(ICON)
+            dot = Gtk.Box()
+            dot.get_style_context().add_class("dot")
+            dot.set_halign(Gtk.Align.CENTER)
+            inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            inner.pack_start(image, False, False, 0)
+            inner.pack_start(dot, False, False, 0)
+            btn = Gtk.Button()
+            btn.add(inner)
+            btn.set_tooltip_text(apps.name(key))
+            btn.connect("clicked", lambda *_: self.ctl.activate(key))
+            btn.connect("button-press-event", self.on_press, key)
+            btn.connect("button-release-event", self.on_release, key)
+            self.buttons[key] = btn
+            return btn
+
+        def update_states(self, model):
+            focused = model.focus_app or (model.last_app if model.overview else None)
+            running = set(model.running())
+            for key, btn in self.buttons.items():
+                ctx = btn.get_style_context()
+                for cls, on in (("running", key in running), ("focused", key == focused),
+                                ("launching", key in model.launching)):
+                    (ctx.add_class if on else ctx.remove_class)(cls)
+
+        def on_press(self, btn, ev, key):
+            if ev.button == 3:
+                self.show_menu(btn, ev, key)
+                return True
+            return False
+
+        def on_release(self, _btn, ev, key):
+            if ev.button == 2:
+                self.ctl.launch(key)
+                return True
+            return False
+
+        def show_menu(self, btn, ev, key):
+            menu = Gtk.Menu()
+            for label, fn in self.ctl.menu_items(key):
+                item = Gtk.MenuItem(label=label)
+                item.connect("activate", lambda *_, fn=fn: fn())
+                menu.append(item)
+            menu.show_all()
+            menu.connect("deactivate", self.on_menu_closed)
+            self.menu = menu                    # referans tutulmazsa menü hemen yok olur
+            self.menu_open = True
+            self.refresh()
+            menu.popup_at_widget(btn, Gdk.Gravity.NORTH, Gdk.Gravity.SOUTH, ev)
+
+        def on_menu_closed(self, *_):
+            self.menu_open = False
+            if not self.inside:
+                self.later("leave", HIDE_DELAY, self._hover_off)
+
+    class Controller:
+        def __init__(self):
+            self.apps = Apps()
+            self.model = Model(self.apps)
+            self.docks = []
+            self.outputs = {}
+            self.pending = False
+            self.css = None
+            self.load_css()
+            self.watchers = []
+            for path, fn in ((THEME_CSS, self.load_css), (STATE_FILE, self.reload_state)):
+                mon = Gio.File.new_for_path(str(path)).monitor_file(Gio.FileMonitorFlags.NONE, None)
+                mon.connect("changed", lambda *_a, fn=fn: self.debounce(fn))
+                self.watchers.append(mon)          # referans tutulmazsa izleme durur
+            self.app_monitor = Gio.AppInfoMonitor.get()
+            self.app_monitor.connect("changed", lambda *_: self.debounce(self.reload_apps))
+            display = Gdk.Display.get_default()
+            display.connect("monitor-added", lambda *_: self.rebuild_docks())
+            display.connect("monitor-removed", lambda *_: self.rebuild_docks())
+            self.rebuild_docks()
+            self.connect_events()
+            GLib.timeout_add_seconds(SAVE_EVERY, self.model.save_usage)
+
+        def debounce(self, fn):
+            key = f"debounce_{fn.__name__}"
+            old = getattr(self, key, None)
+            if old:
+                GLib.source_remove(old)
+
+            def fire():
+                setattr(self, key, None)
+                fn()
+                return False
+            setattr(self, key, GLib.timeout_add(200, fire))
+
+        def load_css(self):
+            try:
+                colors = THEME_CSS.read_bytes()
+            except OSError:
+                colors = FALLBACK_COLORS
+            if b"panel_subtle" not in colors:
+                colors += b"@define-color panel_subtle @panel_muted;\n"
+            provider = Gtk.CssProvider()
+            try:
+                provider.load_from_data(colors + CSS)
+            except GLib.Error as e:
+                print(f"dock: CSS: {e.message}", file=sys.stderr)
+                return
+            screen = Gdk.Screen.get_default()
+            if self.css:
+                Gtk.StyleContext.remove_provider_for_screen(screen, self.css)
+            Gtk.StyleContext.add_provider_for_screen(screen, provider,
+                                                     Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            self.css = provider
+
+        def reload_state(self):
+            self.model.state = load_state()
+            self.update()
+
+        def reload_apps(self):
+            self.apps.reload()
+            for dock in self.docks:
+                dock.keys = None                  # simgeler değişmiş olabilir
+            self.update()
+
+        # monitörler
+        def rebuild_docks(self):
+            for dock in self.docks:
+                dock.destroy()
+            display = Gdk.Display.get_default()
+            self.docks = [Dock(self, display.get_monitor(i)) for i in range(display.get_n_monitors())]
+            for dock in self.docks:
+                dock.monitor.connect("notify::geometry", lambda *_: self.map_outputs())
+            self.map_outputs()
+
+        def map_outputs(self):
+            """GdkMonitor ↔ niri çıkış adı: mantıksal konumdan."""
+            try:
+                outputs = niri_request("Outputs") or {}
+                outputs = outputs.get("Outputs", outputs)
+            except OSError:
+                outputs = {}
+            by_pos = {}
+            for name, o in outputs.items():
+                lg = o.get("logical")
+                if lg:
+                    by_pos[(lg["x"], lg["y"])] = name
+            for dock in self.docks:
+                g = dock.monitor.get_geometry()
+                dock.output = by_pos.get((g.x, g.y))
+            self.update()
+
+        # niri olayları
+        def connect_events(self):
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            s.connect(niri_socket())
+            s.sendall(b'"EventStream"\n')
+            s.setblocking(False)
+            self.ev_sock, self.ev_buf = s, b""
+            # PRIORITY_DEFAULT: daha yüksek öncelik GTK3 + layer-shell'i kilitleyebiliyor
+            # (launcher'da görüldü, bkz. README → Arama).
+            GLib.io_add_watch(s.fileno(), GLib.PRIORITY_DEFAULT,
+                              GLib.IOCondition.IN | GLib.IOCondition.HUP | GLib.IOCondition.ERR,
+                              self.on_events)
+
+        def on_events(self, _fd, cond):
+            try:
+                while True:
+                    chunk = self.ev_sock.recv(65536)
+                    if not chunk:
+                        self.quit()              # niri kapandı
+                        return False
+                    self.ev_buf += chunk
+            except BlockingIOError:
+                pass
+            except OSError:
+                self.quit()
+                return False
+            *lines, self.ev_buf = self.ev_buf.split(b"\n")
+            changed = False
+            for line in lines:
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(event, dict) and len(event) == 1:
+                    kind = next(iter(event))
+                    debug("event", kind, json.dumps(event[kind])[:160])
+                    if kind == "WorkspacesChanged":
+                        GLib.idle_add(lambda: self.map_outputs() and False)
+                    changed |= self.model.on_event(event)
+            if changed:
+                self.update()
+            return True
+
+        def update(self):
+            if not self.pending:
+                self.pending = True
+                GLib.idle_add(self._update)
+
+        def _update(self):
+            self.pending = False
+            m = self.model
+            main, extra = m.items()
+            focused = m.focused_output()
+            for dock in self.docks:
+                dock.set_items(main, extra, m)
+                on_focused = dock.output is not None and dock.output == focused
+                dock.set_auto(on_focused and (m.overview or m.output_empty(dock.output)),
+                              immediate=m.overview)
+                debug("update", dock.output, "focused-output", focused, "overview", m.overview,
+                      "auto", dock.auto, "hover", dock.hovered, "focus-app", m.focus_app,
+                      "extra", extra)
+            return False
+
+        # eylemler
+        def activate(self, key):
+            windows = self.model.app_windows(key)
+            if windows:
+                focused = self.model.focused_window()
+                wid = next_window(windows, focused["id"] if focused else None)
+                niri_action("FocusWindow", id=wid)
+            else:
+                self.launch(key)
+            if self.model.overview:
+                niri_action("CloseOverview")
+
+        def launch(self, key):
+            command = launch_command(self.apps.by_id.get(key))
+            if not command:
+                return
+            # niri üzerinden: uygulama dock servisinin süreç grubunda yaşamasın.
+            niri_action("Spawn", command=command)
+            self.model.launching[key] = time.time()
+            GLib.timeout_add_seconds(LAUNCH_FEEDBACK, lambda: self.model.launching.pop(key, None)
+                                     and self.update() and False)
+            self.update()
+
+        def close_all(self, key):
+            for w in self.model.app_windows(key):
+                niri_action("CloseWindow", id=w["id"])
+
+        def menu_items(self, key):
+            m, items = self.model, []
+            desktop = key in self.apps.by_id
+            windows = m.app_windows(key)
+            pinned, hidden = list(m.state["pinned"]), list(m.state["hidden"])
+            if desktop:
+                items.append(("New window" if windows else "Open", lambda: self.launch(key)))
+                if key in pinned:
+                    items.append(("Unpin from dock", lambda: self.set_pin(key, False)))
+                else:
+                    items.append(("Pin to dock", lambda: self.set_pin(key, True)))
+                    main, _ = m.items()
+                    if key in main:
+                        items.append(("Don't suggest", lambda: m.set_state(
+                            hidden=hidden + [key]) or self.update()))
+            if windows:
+                label = "Close window" if len(windows) == 1 else f"Close {len(windows)} windows"
+                items.append((label, lambda: self.close_all(key)))
+            return items
+
+        def set_pin(self, key, on):
+            pinned = [a for a in self.model.state["pinned"] if a != key]
+            hidden = [a for a in self.model.state["hidden"] if a != key]
+            if on:
+                pinned.append(key)
+            self.model.set_state(pinned=pinned, hidden=hidden)
+            self.update()
+
+        def quit(self, *_):
+            self.model.save_usage()
+            Gtk.main_quit()
+            return False
+
+    ctl = Controller()
+    unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, ctl.quit)
+    unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, ctl.quit)
+    Gtk.main()
+
+
+# ── Komut satırı ──────────────────────────────────────────────────────────
+
+def cmd_pin(text, on):
+    apps = Apps()
+    aid = apps.resolve(text)
+    if aid is None:
+        sys.exit(f"dock: no app called {text!r} (use the desktop file id, e.g. org.kde.dolphin)")
+    state = load_state()
+    state["pinned"] = [a for a in state["pinned"] if a != aid] + ([aid] if on else [])
+    state["hidden"] = [a for a in state["hidden"] if a != aid]
+    write_json(STATE_FILE, state)
+    print(f"{apps.name(aid)}: {'pinned' if on else 'unpinned'}")
+
+
+def cmd_list():
+    apps = Apps()
+    model = Model(apps)
+    try:
+        windows = niri_request("Windows") or {}
+        model.windows = {w["id"]: w for w in windows.get("Windows", [])}
+    except (OSError, SystemExit):
+        pass
+    main, extra = model.items()
+    pinned = set(model.state["pinned"])
+    now = time.time()
+    for key in main:
+        tag = "pinned" if key in pinned else f"{decayed(model.usage.get(key), now):.0f} min"
+        print(f"  {apps.name(key):<28} {tag}")
+    for key in extra:
+        print(f"| {apps.name(key):<28} open")
+
+
+def selftest():
+    now = 1_000_000_000
+    # Kullanım: yarılanma ve üst sınır
+    u = {}
+    add_usage(u, "a", 120, now)
+    assert u["a"] == [2.0, now]
+    add_usage(u, "a", 5 * FOCUS_CAP, now)                    # bilgisayar başında değilken
+    assert abs(u["a"][0] - (2 + FOCUS_CAP / 60)) < 1e-9
+    assert abs(decayed([8.0, now], now + HALF_LIFE) - 4.0) < 1e-9
+    assert decayed(None, now) == 0.0
+    assert seed_usage({"x.desktop": [3, now]}) == {"x.desktop": [15.0, now]}
+    # Sıralama: kullanım, sonra arama geçmişi, eşitse ad
+    ranked = rank(["b", "a", "c"], {"c": [10.0, now]}, {"b": [4, now]}, now)
+    assert ranked == ["c", "b", "a"], ranked
+    # Liste: sabitler başta, sık olanlar MAX_APPS'e kadar, gizlenenler yok, açıklar ayrıca
+    main, extra = dock_items(["p1", "p2"], ["f1", "p1", "h", "f2", "f3"], ["x", "f1", "x", "y"],
+                             {"h"}, max_apps=4, max_open=1)
+    assert main == ["p1", "p2", "f1", "f2"], main
+    assert extra == ["x"], extra
+    many = [f"p{i}" for i in range(20)]
+    assert len(dock_items(many, [], [], set())[0]) == MAX_PINNED
+    # Pencere ↔ uygulama
+    assert window_app_keys("org.kde.dolphin") == ["org.kde.dolphin", "org.kde.dolphin", "dolphin"]
+    # Tıklama: odak başka uygulamadaysa son kullanılan pencere, bu uygulamadaysa sıradaki
+    ws = [{"id": 5, "focus_timestamp": {"secs": 10, "nanos": 0}},
+          {"id": 2, "focus_timestamp": {"secs": 30, "nanos": 0}},
+          {"id": 9, "focus_timestamp": None}]
+    assert next_window(ws, None) == 2
+    assert next_window(ws, 77) == 2
+    assert next_window(ws, 2) == 5 and next_window(ws, 5) == 9 and next_window(ws, 9) == 2
+    assert next_window([], 1) is None
+    # Model: boş workspace ve odak süresi
+    class FakeApps:
+        def for_window(self, app_id):
+            return f"{app_id}.desktop"
+    m = Model.__new__(Model)
+    m.apps, m.windows, m.workspaces, m.overview = FakeApps(), {}, {}, False
+    m.usage, m.usage_dirty, m.launching = {}, False, {}
+    m.focus_app, m.focus_since, m.last_app = None, now, None
+    m.on_event({"WorkspacesChanged": {"workspaces": [
+        {"id": 1, "output": "eDP-1", "is_active": True, "is_focused": True},
+        {"id": 2, "output": "eDP-1", "is_active": False, "is_focused": False},
+        {"id": 3, "output": "DP-1", "is_active": True, "is_focused": False}]}})
+    m.on_event({"WindowsChanged": {"windows": [
+        {"id": 7, "app_id": "foot", "workspace_id": 1, "is_focused": True}]}})
+    assert m.focused_output() == "eDP-1"
+    assert not m.output_empty("eDP-1") and m.output_empty("DP-1")
+    m.on_event({"WorkspaceActivated": {"id": 2, "focused": True}})
+    assert m.output_empty("eDP-1")
+    assert m.focus_app == "foot.desktop"
+    m.focus_since = time.time() - 90
+    m.on_event({"WindowClosed": {"id": 7}})
+    assert m.focus_app is None and abs(m.usage["foot.desktop"][0] - 1.5) < 0.05, m.usage
+    m.on_event({"OverviewOpenedOrClosed": {"is_open": True}})
+    assert m.overview
+    print("ok")
+
+
+def main():
+    args = sys.argv[1:]
+    cmd = args[0] if args else "daemon"
+    if cmd == "daemon":
+        run_daemon()
+    elif cmd in ("pin", "unpin") and len(args) == 2:
+        cmd_pin(args[1], cmd == "pin")
+    elif cmd == "list":
+        cmd_list()
+    elif cmd == "selftest":
+        selftest()
+    elif cmd in ("-h", "--help", "help"):
+        print(__doc__.strip())
+    else:
+        print(__doc__.strip(), file=sys.stderr)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

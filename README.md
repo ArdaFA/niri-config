@@ -31,6 +31,7 @@ da GNOME, fark etmez; mevcut masaüstün olduğu gibi kalır. Lisans: [MIT](LICE
 ## İçindekiler
 
 1. [Hızlı başlangıç](#hızlı-başlangıç)
+   - [Yenilikler (2 Aralık 2026)](#yenilikler-2-aralık-2026)
    - [Yenilikler (20 Kasım 2026)](#yenilikler-20-kasım-2026)
    - [Yenilikler (13 Kasım 2026)](#yenilikler-13-kasım-2026)
    - [Yenilikler (12 Kasım 2026)](#yenilikler-12-kasım-2026)
@@ -49,13 +50,14 @@ da GNOME, fark etmez; mevcut masaüstün olduğu gibi kalır. Lisans: [MIT](LICE
 11. [Kısayollar](#kısayollar)
 12. [Waybar modülleri](#waybar-modülleri)
 13. [Hızlı ayarlar ve bildirimler](#hızlı-ayarlar-ve-bildirimler)
-14. [Font](#font)
-15. [Terminal saydamlığı](#terminal-saydamlığı)
-16. [Ekranlar](#ekranlar)
-17. [Kilit ve boşta kalma](#kilit-ve-boşta-kalma)
-18. [Bir şey bozulursa](#bir-şey-bozulursa)
-19. [Her şeyi tamamen kaldırmak](#her-şeyi-tamamen-kaldırmak)
-20. [Notlar](#notlar)
+14. [Dock](#dock)
+15. [Font](#font)
+16. [Terminal saydamlığı](#terminal-saydamlığı)
+17. [Ekranlar](#ekranlar)
+18. [Kilit ve boşta kalma](#kilit-ve-boşta-kalma)
+19. [Bir şey bozulursa](#bir-şey-bozulursa)
+20. [Her şeyi tamamen kaldırmak](#her-şeyi-tamamen-kaldırmak)
+21. [Notlar](#notlar)
 
 ---
 
@@ -79,6 +81,16 @@ Eski masaüstüne dönmek için aynı menüden **Plasma**'yı (ya da **GNOME**'u
 
 **KDE içinde pencere olarak denemek:** Konsole'da `niri` yaz. Bu modda Mod tuşu **Alt**'tır.
 Waybar, swaync gibi servisler bu modda başlamaz: onları yalnızca gerçek oturum açar.
+
+### Yenilikler (2 Aralık 2026)
+
+| Ne | Nasıl kullanılır | Bölüm |
+|---|---|---|
+| **Dock** | Alt kenarda en çok kullandığın uygulamalar. Yalnızca gerekince görünür: boş workspace'te, genel bakışta (`Super+O`) ve fareyi alt kenara itince; pencerelerden yer almaz. Sağ tık → **Pin to dock**. | [Dock](#dock) |
+| **Boşluksuz düzen** | Pencereler arasında ve ekran kenarında boşluk yok, döşeli pencerelerin köşeleri düz. Hızlı ayarlar → **Window gaps** eski görünümü (12 px, yuvarlak köşeler) geri getirir. | [Hızlı ayarlar](#hızlı-ayarlar-ve-bildirimler) |
+| **Harici monitörde boş şerit** | Monitör takılınca üstte bar yüksekliğinde boş bir şerit kalıyordu (Waybar yeni ekranda barı çizmiyordu). Artık monitör takılınca Waybar ve dock kendiliğinden yenilenir. | [Ekranlar](#ekranlar) |
+| **Restart / Shut down** | Hızlı ayarlardaki Restart, Shut down ve Night light düğmeleri bu bilgisayarda hiçbir şey yapmıyordu (`session` bağlantısı eksikti). Düzeldi; `./check.sh` artık bağlanmamış dosyaları gösterir. | [Hızlı ayarlar](#hızlı-ayarlar-ve-bildirimler) |
+| **Hızlı ayarlar düzeni** | Düğmeler iki sütunda anlamlı çiftler: Power saver · Performance, Auto layout · Window gaps … | [Hızlı ayarlar](#hızlı-ayarlar-ve-bildirimler) |
 
 ### Yenilikler (20 Kasım 2026)
 
@@ -571,7 +583,8 @@ niri config'i **canlı yenilenir**: kaydettiğin an uygulanır.
 | `bin/.local/bin/shortcuts` | Bütün kısayollar penceresi: `binds.kdl`'yi okur, aranabilir; `shortcuts list` terminalde |
 | `bin/.local/share/applications/dotfiles.shortcuts.desktop` | Kısayollar penceresinin aramadaki kaydı ("Shortcuts", Türkçe anahtar kelimelerle; KDE menüsünde gizli) |
 | `bin/.local/bin/displays` | Harici monitörün laptopa göre yeri (üst/alt/sol/sağ), her monitör için ayrı hatırlanır, bkz. [Ekranlar](#ekranlar) |
-| `systemd/.config/systemd/user/displays-watch.service` | Monitör takılınca Waybar'ı yeniden başlatır (`displays watch`; Waybar 0.14 yeni ekranda barı bazen çizmiyor), bkz. [Ekranlar](#ekranlar) |
+| `systemd/.config/systemd/user/displays-watch.service` | Monitör takılınca Waybar'ı ve dock'u yeniden başlatır (`displays watch`; Waybar 0.14 yeni ekranda barı bazen çizmiyor), bkz. [Ekranlar](#ekranlar) |
+| `bin/.local/bin/dock`, `systemd/.config/systemd/user/dock.service` | Gerekince görünen dock, bkz. [Dock](#dock) |
 | `systemd/.config/systemd/user/night-light.service` | Gece ışığı: wlsunset ile sıcak ekran rengi. Oturum açılışında kendiliğinden başlamaz. |
 | `systemd/.config/systemd/user/night-light-auto.timer`, `night-light-auto.service` | Otomatik gece ışığı: 19:00'da açar, 07:00'de kapatır, oturum açılışında saate göre ayarlar. Otomatik kapalıyken hiçbir şey yapmaz. |
 | `systemd/.config/systemd/user/layout-mode.service` | `layout-mode`'u niri oturumunda arka planda çalıştırır |
@@ -592,6 +605,7 @@ niri config'i **canlı yenilenir**: kaydettiğin an uygulanır.
 | `~/.config/niri/local.kdl` | Bu bilgisayara özel niri ayarları; `install.sh` bir kez oluşturur, sonra senin |
 | `~/.local/state/dotfiles-backup/` | `install.sh --backup`'ın taşıdığı eski dosyalar (tarihli klasörler) |
 | `~/.local/state/theme/` | `theme` komutunun ürettiği renk dosyaları, kayıtlı seçim, duvar kağıdı bağlantısı |
+| `~/.local/state/dock/` | Dock'un sabitleri ve önerilmeyenleri (`state.json`), uygulama kullanım puanları (`usage.json`) |
 | `~/.local/state/displays/` | `displays` komutunun hatırladığı monitör yerleri (`state.json`) ve niri'nin okuduğu `niri.kdl` |
 | `~/.local/state/settings/` | Ayarlar uygulamasının yazdıkları: touchpad ve klavye (`niri.kdl`), kilit süresi ve gece ışığı (`services.env`), terminal saydamlığı ve diğer değerler (`settings.json`). Hızlı ayarlar → Window gaps açıkken `gaps.kdl` |
 | `~/.cache/settings/` | Duvar kağıtlarının küçük resimleri (silinebilir, yeniden üretilir) |
@@ -1335,6 +1349,56 @@ mako'yla eskisi gibi görünür; panel ve `MSG` modülü görünmez, `Super+N` b
 
 ---
 
+## Dock
+
+Alt kenarda en çok kullandığın uygulamalar. Pencerelerden yer almaz, yalnızca gerekince görünür:
+
+- **Boş workspace'te** (boş bir workspace'e geçince ya da son pencereyi kapatınca), odaktaki monitörde.
+- **Genel bakışta** (`Super+O` ya da imleci sol üst köşeye götür).
+- **Fareyi ekranın alt kenarına itince** (ortaya doğru, ~¼ saniye bekle). Fare dock'tan çıkınca
+  kaybolur.
+
+Bir pencere açılınca kendiliğinden gizlenir. Tam ekran pencerenin (ör. video) üstünde çıkmaz.
+
+| Ne | Ne yapar |
+|---|---|
+| Sol tık | Uygulamanın penceresine gider (başka workspace'teyse oraya geçer). Tekrar tıkla: aynı uygulamanın sıradaki penceresi. Açık değilse başlatır. Genel bakıştaysan genel bakışı da kapatır. |
+| Orta tık | Yeni pencere |
+| Sağ tık | Open / New window · Pin to dock / Unpin from dock · Don't suggest · Close window(s) |
+| Simgenin altındaki işaret | Nokta: uygulama açık · uzun çizgi: odaktaki uygulama · soluk simge: açılıyor |
+
+**Hangi uygulamalar:**
+
+- Önce **sabitlediklerin** (sağ tık → **Pin to dock**), sabitleme sırasıyla.
+- Sonra **en çok kullandıkların**, toplam 8'e kadar. Kullanım, uygulamanın penceresinin odakta
+  kaldığı süre: her seferinde en fazla 10 dakika sayılır (bilgisayar başında değilken şişmesin),
+  puanlar 14 günde yarıya iner, yani yeni alışkanlıklar eskilerin önüne geçer. İlk gün liste,
+  arama penceresinden (`Alt+Space`) hangi uygulamaları açtığından başlar.
+- İnce çizginin sağında: listede olmayan ama şu an açık olan uygulamalar (en fazla 6).
+- Önerilmesini istemediğin uygulama: sağ tık → **Don't suggest**. Geri almak için onu sabitle ya
+  da `~/.local/state/dock/state.json`'daki `hidden` listesinden sil.
+- Komut satırından: `dock pin org.kde.dolphin` (ya da adıyla: `dock pin Dolphin`), `dock unpin …`,
+  `dock list` (şu an ne gösterdiğini ve kullanım puanlarını yazar).
+
+**Ayarlar:** Sayılar betiğin başındaki sabitlerde (`bin/.local/bin/dock`): `MAX_APPS` (8),
+`MAX_OPEN` (6), `ICON` (32 px), `HOVER_DELAY` (250 ms), `HIDE_DELAY` (400 ms). Renkler temadan
+gelir (`panel.css`) ve tema değişince anında uygulanır; ipucu ve menü fontu `font` komutuyla değişir.
+
+**Bilinen sınırlar:**
+
+- Harici monitör laptopun **üstündeyse** monitörün alt kenarı bir duvar değil, laptop ekranına
+  geçit: fare orada durmadan geçer, dock alt kenardan açılmaz. O monitörde boş workspace ve genel
+  bakış yine çalışır. Laptopun alt kenarı ve yanda duran monitörler sorunsuz.
+- Dock gizliyken ekranın en altındaki 2 piksellik şerit (dock'un genişliğinde, ortada) fareyi
+  dock'a verir; altındaki pencerenin o 2 pikseline tıklanamaz.
+
+**Kapatmak:** `install.sh` içindeki `NIRI_SERVICES` listesinden `dock.service`'i sil,
+`systemctl --user remove-wants niri.service dock.service` ve `systemctl --user stop dock`.
+**Ayrıntılı günlük:** `systemctl --user edit dock` → `[Service]` altına `Environment=DOCK_DEBUG=1`,
+sonra `systemctl --user restart dock` ve `journalctl --user -u dock -f`.
+
+---
+
 ## Font
 
 Masaüstü tek font ailesi kullanır. **Settings → Appearance → Font** (ya da `Super+S`) değiştirir:
@@ -1443,7 +1507,7 @@ Dosya: `~/.config/niri/local.kdl` (bu bilgisayara özel, repoda değil; bkz.
   ayırıyor; ekranın üstünde bar yüksekliğinde boş bir şerit kalıyor. En çok monitör takılırken bir
   an kopup geri bağlanınca oluyor. `displays-watch` servisi bunu bekler: yeni bir ekran gelip 2 saniye
   öyle kalınca Waybar'ı yeniden başlatır (bar ~2 saniye kaybolup geri gelir; çıkarınca bir şey
-  yapmaz). Günlük: `journalctl --user -u displays-watch`. Şerit yine de kalırsa:
+  yapmaz; dock'u da yeniler). Günlük: `journalctl --user -u displays-watch`. Şerit yine de kalırsa:
   `~/.local/bin/session restart waybar`.
 - **Kapak kapalıyken:** niri iç ekranı kendisi kapatır, harici monitörü (0,0)'a alır ve laptop
   ekranındaki workspace'leri harici monitöre taşır. Kapak açılınca geri getirir. Harici monitör
