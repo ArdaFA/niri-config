@@ -1830,6 +1830,7 @@ class Launcher:
                 ("night", "Night light", ("night-light-symbolic", "weather-clear-night-symbolic"), "warm blue light redshift evening"),
                 ("awake", "Stay awake", ("caffeine-cup-full-symbolic", "preferences-desktop-screensaver-symbolic"), "caffeine keep awake idle inhibit coffee"),
                 ("layout", "Auto layout", ("view-grid-symbolic",), "grid tiling auto free layout mode"),
+                ("gaps", "Window gaps", ("view-grid-symbolic",), "gaps spacing padding margin space between windows corners"),
                 ("mic", "Microphone", ("audio-input-microphone-symbolic",), "mic mute unmute input audio"),
                 ("power-saver", "Power saver", ("power-profile-power-saver-symbolic", "battery-symbolic"), "battery eco energy power profile"),
                 ("performance", "Performance mode", ("power-profile-performance-symbolic",), "power profile fast perf"),

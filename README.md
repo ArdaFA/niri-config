@@ -20,7 +20,8 @@ da GNOME, fark etmez; mevcut masaüstün olduğu gibi kalır. Lisans: [MIT](LICE
   her bilgisayarın kendi `~/.config/niri/local.kdl` dosyasında (bkz. [Kurulum](#bu-bilgisayara-özel-ayarlar-localkdl)).
 - Renkler tek kaynaktan gelir: `theme` komutu (preset ya da duvar kağıdı).
 - Font: Departure Mono (piksel). Pencereler arasında boşluk yok: döşeli pencereler birbirine ve
-  ekran kenarına bitişik, köşeleri düz; yüzen pencereler 6 px yuvarlak. Animasyonlar kısa ve sekmesiz.
+  ekran kenarına bitişik, köşeleri düz; yüzen pencereler 6 px yuvarlak. Hızlı ayarlar → **Window
+  gaps** 12 px boşluğu ve yuvarlak köşeleri geri getirir. Animasyonlar kısa ve sekmesiz.
 - **Arayüz İngilizce:** Saat, takvim, panel etiketleri, bildirimler, kilit ekranı, kısayol
   listesi ve komutların ekrana yazdıkları. Türkçe yalnızca bu README'de ve config dosyalarındaki
   açıklama satırlarında var. Yeni bir arayüz metni eklerken de İngilizce yaz.
@@ -592,7 +593,7 @@ niri config'i **canlı yenilenir**: kaydettiğin an uygulanır.
 | `~/.local/state/dotfiles-backup/` | `install.sh --backup`'ın taşıdığı eski dosyalar (tarihli klasörler) |
 | `~/.local/state/theme/` | `theme` komutunun ürettiği renk dosyaları, kayıtlı seçim, duvar kağıdı bağlantısı |
 | `~/.local/state/displays/` | `displays` komutunun hatırladığı monitör yerleri (`state.json`) ve niri'nin okuduğu `niri.kdl` |
-| `~/.local/state/settings/` | Ayarlar uygulamasının yazdıkları: touchpad ve klavye (`niri.kdl`), kilit süresi ve gece ışığı (`services.env`), terminal saydamlığı ve diğer değerler (`settings.json`) |
+| `~/.local/state/settings/` | Ayarlar uygulamasının yazdıkları: touchpad ve klavye (`niri.kdl`), kilit süresi ve gece ışığı (`services.env`), terminal saydamlığı ve diğer değerler (`settings.json`). Hızlı ayarlar → Window gaps açıkken `gaps.kdl` |
 | `~/.cache/settings/` | Duvar kağıtlarının küçük resimleri (silinebilir, yeniden üretilir) |
 | `~/.config/niri-mimeapps.list` | Ayarlar → Default apps'in yazdığı, yalnızca niri oturumunun okuduğu varsayılan uygulamalar |
 | `~/.local/state/launcher/` | Arama penceresinin hatırladığı sık kullanılan uygulamalar, emojiler ve `>` komutları |
@@ -885,7 +886,8 @@ systemctl --user stop layout-mode       # bu oturum için kapat (pencereler oldu
 - **Ayarlar:**
   - Bekleme süreleri ve en küçük sütun genişliği (200 px) scriptin başındaki sabitlerde.
   - Pencerelerin sütunlara dağılımı `grid()` fonksiyonunda (ör. 3 pencerede soldaki tek pencere).
-  - niri'deki `gaps` değerini `layout.kdl`'den kendisi okur.
+  - niri'deki `gaps` değerini kendisi okur: Window gaps açıksa `~/.local/state/settings/gaps.kdl`'den,
+    değilse `layout.kdl`'den.
   - `./check.sh` planlayıcıyı rastgele düzenlerle dener (`layout planner`).
 
 ---
@@ -1233,6 +1235,7 @@ Panelde yukarıdan aşağıya:
 | Record screen | Ekran kaydını başlatır (panel kapandıktan sonra) / durdurur. Waybar'da `REC`. |
 | Screenshot | Paneli kapatıp alan seçtirir (`Print` ile aynı) |
 | Edit screenshot | Son ekran görüntüsünü swappy'de açar (`Super+Print` ile aynı) |
+| Window gaps | Açık: pencereler arasında ve ekran kenarında 12 px boşluk, bütün pencerelerin köşeleri yuvarlak. Kapalı (varsayılan): pencereler bitişik, köşeler düz. Anında uygulanır, kalıcıdır; açıkken `~/.local/state/settings/gaps.kdl` vardır. Boyutu `quick-settings`'teki `GAPS`. Aramada da var ("gaps"). |
 | `VOL`, `LCD` | Ses ve laptop ekranı parlaklığı kaydırıcıları |
 | Medya | Bir çalar açıksa: başlık, önceki · oynat/duraklat · sonraki |
 | Notifications | Bildirim geçmişi. Bildirime tıkla: uygulamasını açar · `×`: kapat · `Clear`: hepsini sil |

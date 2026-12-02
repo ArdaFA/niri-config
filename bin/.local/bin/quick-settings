@@ -2,13 +2,15 @@
 # quick-settings — hızlı ayarlar panelindeki (SwayNotificationCenter kontrol merkezi) düğmelerin
 # komutları. Panelin düzeni: ~/.config/swaync/config.json
 #
-#   quick-settings wifi | bluetooth | dnd | layout | power-saver | performance
+#   quick-settings wifi | bluetooth | dnd | layout | gaps | power-saver | performance
 #                  | mic | night | awake | record [status]
 #       Aç/kapa düğmeleri. swaync tıklamada SWAYNC_TOGGLE_STATE=true|false ile çağırır;
 #       "status" ile çağrılınca düğmenin güncel hali için true/false yazar.
 #       Güç profili: iki düğme de kapalıysa "balanced". mic: açık = mikrofon sessizde değil.
 #       night: gece ışığı (night-light), awake: ekranı açık tut (awake),
 #       record: ekran kaydı (screen-record; panel kapanınca başlar, kendisi kayda girmesin).
+#       gaps: açık = pencereler arası GAPS px boşluk ve yuvarlak köşeler (GAPS_FILE'ı yazar);
+#       kapalı = dosya silinir, layout.kdl'deki varsayılan (0, düz köşeler) geçerli olur.
 #   quick-settings screenshot | edit-shot      paneli kapatıp alan seçtirir / son görüntüyü düzenler
 #   quick-settings open <program> [argüman…]     paneli kapatıp programı niri üzerinden açar
 #   quick-settings lock | logout | reboot | poweroff
@@ -20,6 +22,10 @@
 set -u
 
 PP=net.hadess.PowerProfiles      # tuned-ppd'nin sunduğu güç profili arayüzü (şifre istemez)
+# config.kdl bunu layout.kdl ve rules.kdl'den sonra dahil eder; niri dosyayı izler, anında uygular.
+# layout-mode de boşluğu buradan okur (yoksa layout.kdl'den).
+GAPS_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/settings/gaps.kdl"
+GAPS=12
 # Kardeş betikler (session, osd, night-light…) bu dosyanın repodaki gerçek klasöründen çağrılır,
 # ~/.local/bin'den değil: repoya sonradan eklenen bir betiğin bağlantısı henüz yoksa da bulunur
 # (2 Aralık 2026: ~/.local/bin/session yoktu, Restart ve Shut down hiçbir şey yapmıyordu).
@@ -54,6 +60,22 @@ unavailable() {  # unavailable <ne> <gereken program>
     exit 0
 }
 
+gaps_on() {  # niri yarım yazılmış dosyayı okumasın: önce geçici dosyaya, sonra tek adımda yerine
+    mkdir -p "$(dirname "$GAPS_FILE")"
+    cat > "$GAPS_FILE.tmp" <<EOF
+// Hızlı ayarlar → Window gaps (quick-settings gaps) yazdı. Elle düzenleme; kapatınca silinir.
+layout {
+    gaps $GAPS
+}
+
+// Aralarında boşluk varken bütün pencerelerin köşeleri yuvarlak (yüzenlerle aynı 6 px).
+window-rule {
+    geometry-corner-radius 6
+}
+EOF
+    mv -f "$GAPS_FILE.tmp" "$GAPS_FILE"
+}
+
 confirm() {  # confirm <düğme> <soru> : fuzzel ile evet/hayır; Enter'a hemen basmak iptal eder
     choice=$(printf 'Cancel\n%s\n' "$1" | fuzzel --dmenu --lines 2 --width 24 --prompt "$2  ")
     [ "$choice" = "$1" ]
@@ -86,6 +108,9 @@ case "$item ${1:-}" in
 
     "layout status")      bool [ "$("$BIN/layout-mode" status)" = auto ] ;;
     "layout ")            if on; then "$BIN/layout-mode" auto; else "$BIN/layout-mode" free; fi ;;
+
+    "gaps status")        bool [ -f "$GAPS_FILE" ] ;;
+    "gaps ")              if on; then gaps_on; else rm -f "$GAPS_FILE"; fi ;;
 
     "power-saver status") bool [ "$(profile)" = power-saver ] ;;
     "performance status") bool [ "$(profile)" = performance ] ;;
@@ -141,7 +166,7 @@ case "$item ${1:-}" in
         confirm "Shut down" "Shut down?" && "$BIN/session" poweroff ;;
 
     *)
-        echo "Usage: quick-settings wifi|bluetooth|dnd|layout|power-saver|performance|mic|night|awake|record [status]" >&2
+        echo "Usage: quick-settings wifi|bluetooth|dnd|layout|gaps|power-saver|performance|mic|night|awake|record [status]" >&2
         echo "       quick-settings screenshot · edit-shot · open <program> · lock · logout · reboot · poweroff" >&2
         exit 1 ;;
 esac

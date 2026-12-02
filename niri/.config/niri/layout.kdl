@@ -6,7 +6,8 @@ layout {
     // Pencereler arası ve ekran kenarı boşluğu (mantıksal piksel). 0: pencereler birbirine ve
     // ekran kenarına bitişik. Odak halkası pencerenin dışına çizildiği için yalnızca başka bir
     // pencereye değen kenarlarda görünür (ekran kenarında ve barın altında kalan kısmı görünmez).
-    // Eski görünüm: 12 (rules.kdl'deki köşe yuvarlaklığını da bütün pencerelere geri al).
+    // Hızlı ayarlar → Window gaps açılınca 12 px boşluk ve yuvarlak köşeler gelir
+    // (~/.local/state/settings/gaps.kdl bunu ezer; boyutu quick-settings'teki GAPS).
     gaps 0
 
     // Odaktaki sütunu sadece ekrana sığmadığında kaydır.

@@ -13,6 +13,8 @@
 //   binds.kdl    kısayollar
 //   rules.kdl    pencere kuralları (köşeler, gölgeler, yüzen pencereler)
 //   animations.kdl  animasyonlar
+//   ~/.local/state/settings/gaps.kdl  Hızlı ayarlar → Window gaps açıkken: pencereler arası
+//                boşluk ve yuvarlak köşeler (quick-settings yazar; kapalıyken dosya yok)
 //   ~/.local/state/theme/niri.kdl  renkler — `theme` komutu üretir (en sonda, öncekileri ezer)
 //
 // Kaydettiğin her değişiklik anında uygulanır. Hata kontrolü için: niri validate
@@ -25,6 +27,7 @@ include "layout.kdl"
 include "binds.kdl"
 include "rules.kdl"
 include "animations.kdl"
+include optional=true "~/.local/state/settings/gaps.kdl"
 include optional=true "~/.local/state/theme/niri.kdl"
 
 // Panel, bildirimler, kilit, duvar kağıdı… Fedora'da bunları systemd --user başlatır

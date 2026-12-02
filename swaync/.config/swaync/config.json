@@ -156,6 +156,12 @@
         {
           "label": "Edit screenshot",
           "command": "sh -c '~/.local/bin/quick-settings edit-shot'"
+        },
+        {
+          "label": "Window gaps",
+          "type": "toggle",
+          "command": "sh -c '~/.local/bin/quick-settings gaps'",
+          "update-command": "sh -c '~/.local/bin/quick-settings gaps status'"
         }
       ]
     },

@@ -35,6 +35,7 @@ RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
 STATE_FILE = RUNTIME / "layout-mode.json"
 CMD_SOCKET = RUNTIME / "layout-mode.sock"
 LAYOUT_KDL = Path.home() / ".config/niri/layout.kdl"
+GAPS_KDL = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "settings/gaps.kdl"
 WAYBAR_SIGNAL = 8          # config.jsonc → "custom/layout": { "signal": 8 }
 
 SETTLE = 0.15              # son olaydan bu kadar sonra düzenle (saniye)
@@ -302,13 +303,15 @@ class Daemon:
 
     @staticmethod
     def gaps():
-        try:
-            m = re.search(r"^\s*gaps\s+([\d.]+)", LAYOUT_KDL.read_text(), re.M)
+        # Hızlı ayarlar → Window gaps açıksa onun dosyası layout.kdl'yi ezer (config.kdl'de sonra).
+        for path in (GAPS_KDL, LAYOUT_KDL):
+            try:
+                m = re.search(r"^\s*gaps\s+([\d.]+)", path.read_text(), re.M)
+            except OSError:
+                continue
             if m:
                 return float(m.group(1))
-        except OSError:
-            pass
-        return 12.0
+        return 16.0                # niri'nin varsayılanı (hiçbir dosyada yazmıyorsa)
 
     # ── olaylar ──
 
