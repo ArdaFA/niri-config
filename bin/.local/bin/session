@@ -162,8 +162,11 @@ def cmd_unit(op, name):
         if shutil.which("journalctl"):
             os.execvp("journalctl", ["journalctl", "--user", "-u", unit, "-n", "100", "--no-pager"])
         die("no log: the niri session services are not running")
-    if op in ("restart", "start"):
-        systemctl_user("reset-failed", unit, quiet=True)     # art arda yeniden başlatma sınırı
+    if op in ("restart", "start", "try-restart"):
+        # Art arda yeniden başlatma sınırı (10 saniyede 5). try-restart de: Settings'te fontlar
+        # art arda seçilince `font` her seferinde launcher'ı yeniden başlatıyor, 2 Aralık 2026'da
+        # launcher "start-limit-hit" ile kapandı (arama penceresi açılmadı).
+        systemctl_user("reset-failed", unit, quiet=True)
     rc = systemctl_user("--quiet", op, unit) if op == "is-active" else systemctl_user(op, unit)
     if rc is None:
         if op == "is-active":
