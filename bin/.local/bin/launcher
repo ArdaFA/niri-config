@@ -1625,9 +1625,14 @@ class Launcher:
                 else f"Could not {verb} {name}"
             notify("Bluetooth", text, "" if ok else "Is it switched on and nearby?",
                    "bluetooth-active-symbolic", transient=ok)
-        # Bluetooth kapalıysa önce açılır (bağlanmak isteyen onu da ister).
-        run_async(["sh", "-c", f'bluetoothctl power on >/dev/null 2>&1; exec bluetoothctl {verb} "$1"',
-                   "sh", mac], done, timeout=25_000)
+        # Bluetooth kapalıysa önce açılır (bağlanmak isteyen onu da ister). rfkill kilidi varken
+        # "power on" başarısız olur; kilit kalkınca denetleyicinin hazır olması biraz sürebilir
+        # (quick-settings ile aynı mantık).
+        power_on = ("rfkill unblock bluetooth 2>/dev/null; for _ in 1 2 3 4 5; do "
+                    "timeout 3 bluetoothctl power on >/dev/null 2>&1 && break; sleep 0.4; done; ")
+        prepare = "" if connected else power_on
+        run_async(["sh", "-c", f'{prepare}exec bluetoothctl {verb} "$1"', "sh", mac],
+                  done, timeout=25_000)
 
     def wifi(self, net):
         ssid = net["ssid"]
