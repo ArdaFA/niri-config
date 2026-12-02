@@ -684,10 +684,20 @@ setup_services() {
     step "Session services"
     if systemd_user; then
         fallback_unit waybar waybar "Waybar panel"
-        fallback_unit swaync swaync "SwayNotificationCenter"
-        fallback_unit mako mako "mako notifications"
+        # swaync ve mako aynı D-Bus adını (org.freedesktop.Notifications) sahiplenir. systemd ikisini
+        # birden yüklerse adı rastgele birine verir, ötekini hiç yüklemez ("Two services allocated
+        # for the same bus name"); o yüzden yalnızca kullanılacak olan bağlanır.
+        if command -v swaync >/dev/null 2>&1; then
+            fallback_unit swaync swaync "SwayNotificationCenter"
+            unused=mako.service
+        else
+            fallback_unit mako mako "mako notifications"
+            unused=swaync.service
+        fi
+        rm -f "$WANTS_DIR/$unused"
         systemctl --user daemon-reload
         for svc in $NIRI_SERVICES; do
+            [ "$svc" = "$unused" ] && continue
             systemctl --user add-wants niri.service "$svc" >/dev/null 2>&1 \
                 || warn "could not register $svc"
         done

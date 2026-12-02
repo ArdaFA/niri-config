@@ -368,7 +368,8 @@ def reload_components(palette):
     if unit_active("swaync"):
         subprocess.run(["swaync-client", "--reload-css", "--skip-wait"],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    if unit_active("mako"):
+    # (elif: is-active birimi yükletir; mako swaync'le aynı D-Bus adını sahiplenir.)
+    elif unit_active("mako"):
         subprocess.run(["makoctl", "reload"])
     # swaybg: görseli yeniden okuyamaz, yeniden başlatılır. Duvar kağıtları art arda seçilince
     # başlatma sınırına (10 saniyede 5) takılıp kapanmasın diye `session restart` sayacı önce

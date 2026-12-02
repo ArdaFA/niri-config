@@ -629,7 +629,7 @@ niri config'i **canlı yenilenir**: kaydettiğin an uygulanır.
 GDM → niri-session → niri.service
         ├─ niri.service.wants/ (install.sh kaydeder)
         │    niri-polkit · theme-apply → waybar · swaync · swaybg · swayidle · layout-mode
-        │    (mako: yalnızca swaync kurulu değilse)
+        │    (swaync kurulu değilse onun yerine mako)
         └─ XDG autostart (OnlyShowIn=niri olanlar + KDE'de de açılanlar)
              nm-applet · blueman · KDE Connect · …
              (Cisco Secure Client, Xwayland Video Bridge, imsettings/IBus niri'de başlamaz)
@@ -1346,8 +1346,14 @@ journalctl --user -b -u swaync
 
 **mako (yedek):** Eskiden bildirimleri mako gösteriyordu. Config'i repoda duruyor. mako artık
 yalnızca swaync kurulu değilse başlıyor (`mako.service.d/niri-only.conf` →
-`ConditionPathExists=!/usr/bin/swaync`). swaync'i kaldırırsan bir sonraki girişte bildirimler
-mako'yla eskisi gibi görünür; panel ve `MSG` modülü görünmez, `Super+N` bir şey yapmaz.
+`ConditionPathExists=!/usr/bin/swaync`). swaync'i kaldırırsan
+`./install.sh --skip-packages --skip-fonts` çalıştır: niri'ye swaync yerine mako'yu bağlar, bir
+sonraki girişte bildirimler mako'yla eskisi gibi görünür; panel ve `MSG` modülü görünmez, `Super+N`
+bir şey yapmaz. (swaync'i geri kurarsan aynı komut.)
+
+İkisi aynı anda bağlanmaz: aynı D-Bus adını (`org.freedesktop.Notifications`) sahiplenirler, systemd
+ikisini birden yüklerse adı rastgele birine verir. Adı mako kaparsa swaync çöktüğünde yeniden
+başlayamaz (`systemctl --user status swaync` → `Loaded: error … File exists`).
 
 ---
 

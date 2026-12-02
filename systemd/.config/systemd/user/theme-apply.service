@@ -1,13 +1,14 @@
 # Oturum açılışında kayıtlı temayı yeniden uygular (yalnızca niri oturumu).
 # Şablonlarda yapılan değişiklikler de böylece her girişte dosyalara yansır.
-# Bileşenlerden önce çalışır ki hepsi güncel renklerle başlasın.
+# Bileşenlerden önce çalışır ki hepsi güncel renklerle başlasın. mako burada anılmaz (Before= de
+# birimi yükletir, swaync'in D-Bus adını kapabilir); sırası mako.service.d/niri-only.conf'ta.
 
 [Unit]
 Description=Apply the saved theme for the niri session
 PartOf=graphical-session.target
 After=graphical-session.target
 Requisite=graphical-session.target
-Before=waybar.service swaync.service mako.service swaybg.service
+Before=waybar.service swaync.service swaybg.service
 
 [Service]
 Type=oneshot
