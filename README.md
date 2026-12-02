@@ -569,6 +569,7 @@ niri config'i **canlı yenilenir**: kaydettiğin an uygulanır.
 | `bin/.local/bin/shortcuts` | Bütün kısayollar penceresi: `binds.kdl`'yi okur, aranabilir; `shortcuts list` terminalde |
 | `bin/.local/share/applications/dotfiles.shortcuts.desktop` | Kısayollar penceresinin aramadaki kaydı ("Shortcuts", Türkçe anahtar kelimelerle; KDE menüsünde gizli) |
 | `bin/.local/bin/displays` | Harici monitörün laptopa göre yeri (üst/alt/sol/sağ), her monitör için ayrı hatırlanır, bkz. [Ekranlar](#ekranlar) |
+| `systemd/.config/systemd/user/displays-watch.service` | Monitör takılınca Waybar'ı yeniden başlatır (`displays watch`; Waybar 0.14 yeni ekranda barı bazen çizmiyor), bkz. [Ekranlar](#ekranlar) |
 | `systemd/.config/systemd/user/night-light.service` | Gece ışığı: wlsunset ile sıcak ekran rengi. Oturum açılışında kendiliğinden başlamaz. |
 | `systemd/.config/systemd/user/night-light-auto.timer`, `night-light-auto.service` | Otomatik gece ışığı: 19:00'da açar, 07:00'de kapatır, oturum açılışında saate göre ayarlar. Otomatik kapalıyken hiçbir şey yapmaz. |
 | `systemd/.config/systemd/user/layout-mode.service` | `layout-mode`'u niri oturumunda arka planda çalıştırır |
@@ -1434,6 +1435,12 @@ Dosya: `~/.config/niri/local.kdl` (bu bilgisayara özel, repoda değil; bkz.
   - Birden fazla harici monitör bağlıysa ayar odaktaki monitöre uygulanır (o an farenin/odağın olduğu).
   - Seçimler `~/.local/state/displays/` içinde, repo'da değil; `config.kdl` oradaki `niri.kdl`'yi okur.
     Fare bir ekrandan ötekine yalnızca birbirine değen kenarlardan geçer.
+- **Monitör takılınca bar:** Waybar 0.14 yeni takılan ekranda barı bazen hiç çizmiyor ama yerini
+  ayırıyor; ekranın üstünde bar yüksekliğinde boş bir şerit kalıyor. En çok monitör takılırken bir
+  an kopup geri bağlanınca oluyor. `displays-watch` servisi bunu bekler: yeni bir ekran gelip 2 saniye
+  öyle kalınca Waybar'ı yeniden başlatır (bar ~2 saniye kaybolup geri gelir; çıkarınca bir şey
+  yapmaz). Günlük: `journalctl --user -u displays-watch`. Şerit yine de kalırsa:
+  `~/.local/bin/session restart waybar`.
 - **Kapak kapalıyken:** niri iç ekranı kendisi kapatır, harici monitörü (0,0)'a alır ve laptop
   ekranındaki workspace'leri harici monitöre taşır. Kapak açılınca geri getirir. Harici monitör
   bağlıysa sistem uykuya geçmez, bağlı değilse uyur (logind varsayılanı). Kontrol etmek için

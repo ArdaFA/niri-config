@@ -289,6 +289,7 @@ def make_services():
         Service("launcher", [BIN / "launcher", "daemon"]),
         Service("clipboard-history", ["wl-paste", "--type", "text", "--watch", BIN / "clipboard", "store"]),
         Service("device-notify", [BIN / "device-notify"]),
+        Service("displays-watch", [BIN / "displays", "watch"]),
         # İsteğe bağlı: night-light betiği açar/kapatır.
         Service("night-light", ["sh", "-c", 'exec wlsunset -t "$NIGHT_TEMP" -T "$NIGHT_TEMP_HIGH" '
                                             '-S 06:00 -s 18:00'], autostart=False),

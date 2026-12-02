@@ -6,6 +6,8 @@
   displays auto                       forget this monitor (niri default: right of the laptop)
   displays list                       remembered monitors (* = connected now)
   displays apply                      rewrite the niri file from the saved choices
+  displays watch                      restart Waybar when a monitor is plugged in
+                                      (the displays-watch service runs this)
 
 Every monitor is remembered by make, model and serial, so each one keeps its
 own place: set it once per monitor and niri arranges it whenever it is plugged in.
@@ -19,11 +21,14 @@ own place: set it once per monitor and niri arranges it whenever it is plugged i
 
 import json
 import os
+import socket
 import subprocess
 import sys
+import time
 from pathlib import Path
 
-STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "displays"
+BIN = Path(__file__).resolve().parent                 # session burada
+STATE =Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "displays"
 STATE_FILE = STATE / "state.json"
 NIRI_FILE = STATE / "niri.kdl"
 
@@ -210,7 +215,112 @@ def cmd_list():
         print(f"{mark} {name:<{width}}  {state[name]['place']}")
 
 
+# ── Monitör takılınca Waybar'ı yenile (displays watch) ───────────────────
+#
+# Waybar 0.14 yeni takılan ekranda barı bazen hiç çizmiyor ama yerini ayırıyor: ekranın üstünde
+# bar yüksekliğinde boş bir şerit kalıyor, pencereler onun altından başlıyor. Görüldüğü durum
+# (2 Aralık 2026, okuldaki U2422HE): monitör bağlandı, 1 sn sonra koptu, 6 sn sonra geri geldi.
+# Waybar kopan ekrana bar açmaya çalıştı, niri "no output for new layer surface" diye kapattı,
+# geri gelen ekrandaki bar bir daha çizilmedi (günlükte o ekran için "Bar configured" yok).
+# Çözüm: yeni bir ekran gelir ve ekran listesi WATCH_SETTLE saniye değişmeden kalırsa Waybar'ı
+# yeniden başlat (~2 sn sürer, yalnızca monitör takılınca). Ekran çıkarılınca bir şey yapılmaz.
+#
+# niri 26.04 IPC'sinde ekran olayı yok. Her ekranda en az bir (boş) workspace bulunduğundan
+# bağlı ekranlar WorkspacesChanged olayındaki "output" alanlarından çıkarılır.
+
+WATCH_SETTLE = 2.0     # saniye
+
+
+class OutputWatch:
+    """Waybar'ın ne zaman yeniden başlatılacağına karar verir (soketsiz; selftest bunu dener)."""
+
+    def __init__(self):
+        self.known = None      # Waybar'ın bar açtığı ekranlar (bildiğimiz kadarıyla)
+        self.current = set()
+        self.deadline = None
+
+    def update(self, outputs, now):
+        outputs = set(outputs)
+        if self.known is None:             # ilk olay: Waybar zaten bu ekranlarla açıldı
+            self.known = self.current = outputs
+            return
+        if outputs == self.current:        # yalnızca workspace'ler değişti
+            return
+        self.current = outputs
+        if outputs - self.known:
+            self.deadline = now + WATCH_SETTLE     # bağlanıp kopan ekran süreyi baştan başlatır
+        else:                              # ekran çıkarıldı: Waybar o barı kendisi kapatır
+            self.known = outputs
+            self.deadline = None
+
+    def due(self, now):
+        """Süre dolduysa yeni gelen ekranları döner (ve artık bilinen sayar); dolmadıysa boş küme."""
+        if self.deadline is None or now < self.deadline:
+            return set()
+        added = self.current - self.known
+        self.known = self.current
+        self.deadline = None
+        return added
+
+
+def cmd_watch():
+    path = os.environ.get("NIRI_SOCKET")
+    if not path:
+        raise Error("NIRI_SOCKET is not set (is this a niri session?)")
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        sock.connect(path)
+        sock.sendall(b'"EventStream"\n')
+    except OSError as e:
+        raise Error(f"cannot reach niri: {e}")
+    watch, buf = OutputWatch(), b""
+    while True:
+        if watch.deadline is None:
+            sock.settimeout(None)
+        else:  # 0 verilirse soket bloklamayan moda geçer; en az 10 ms bekle
+            sock.settimeout(max(0.01, watch.deadline - time.monotonic()))
+        try:
+            chunk = sock.recv(65536)
+            if not chunk:
+                return                     # niri kapandı, oturum bitti
+        except TimeoutError:
+            chunk = b""
+        buf += chunk
+        *lines, buf = buf.split(b"\n")
+        for line in lines:
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(event, dict) and "WorkspacesChanged" in event:
+                outputs = {w.get("output") for w in event["WorkspacesChanged"]["workspaces"]}
+                watch.update(outputs - {None}, time.monotonic())
+        added = watch.due(time.monotonic())
+        if added:
+            print(f"displays: {', '.join(sorted(added))} plugged in; restarting Waybar",
+                  file=sys.stderr, flush=True)
+            subprocess.run([str(BIN / "session"), "try-restart", "waybar"],
+                           timeout=60, check=False)
+
+
 def selftest():
+    # displays watch: okuldaki gibi bağlan-kop-bağlan; Waybar yalnızca bir kez, sonda yenilenir.
+    w = OutputWatch()
+    w.update({"eDP-1"}, 0)
+    assert w.due(100) == set()                         # açılıştaki ekranlar için bir şey yok
+    w.update({"eDP-1", "DP-1"}, 10)
+    assert w.due(11) == set()                          # henüz WATCH_SETTLE dolmadı
+    w.update({"eDP-1"}, 11)                            # koptu: bekleyen yenileme iptal
+    assert w.deadline is None and w.due(50) == set()
+    w.update({"eDP-1", "DP-1"}, 17)
+    w.update({"eDP-1", "DP-1"}, 18)                    # aynı ekranlar: süre uzamaz
+    assert w.due(17 + WATCH_SETTLE) == {"DP-1"}
+    assert w.due(100) == set()                         # bir kez
+    w.update({"DP-1"}, 200)                            # kapak kapandı: yenileme yok
+    assert w.deadline is None
+    w.update({"eDP-1", "DP-1"}, 300)                   # kapak açıldı: laptopun barı yenilenir
+    assert w.due(300 + WATCH_SETTLE) == {"eDP-1"}
+
     laptop = {"x": 0, "y": 0, "width": 1600, "height": 900}
     monitor = {"x": 1600, "y": 0, "width": 1920, "height": 1080}
     assert position("above", laptop, monitor) == (-160, -1080)
@@ -251,6 +361,8 @@ def main():
             cmd_list()
         elif cmd == "apply":
             save(load_state())
+        elif cmd == "watch":
+            cmd_watch()
         elif cmd == "selftest":
             selftest()
         elif cmd in ("-h", "--help", "help"):
