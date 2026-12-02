@@ -367,7 +367,7 @@ def main():
     p = sub.add_parser("set", help="switch every component to a font")
     p.add_argument("name", nargs="?", default=None)
     p.set_defaults(func=cmd_set)
-    sub.add_parser("apply", help="re-apply the saved font").set_defaults(func=cmd_set)
+    sub.add_parser("apply", help="re-apply the saved font").set_defaults(func=cmd_set, name=None)
     sub.add_parser("pick", help="choose a font from a menu (fuzzel)").set_defaults(func=cmd_pick)
     sub.add_parser("selftest").set_defaults(func=lambda args: selftest())
 
