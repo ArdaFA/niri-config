@@ -1227,15 +1227,15 @@ Panelde yukarıdan aşağıya:
 | Wi-Fi | Aç/kapa (`nmcli radio wifi`) |
 | Bluetooth | Aç/kapa (`bluetoothctl power`; rfkill ile kapatılmışsa önce onu kaldırır) |
 | Do not disturb | Açıkken bildirimler açılır pencerede görünmez, yalnızca panelde birikir. Waybar'da `DND`. |
+| Microphone | Mikrofonu sessize al / aç. Sessizken Waybar'da `MIC off`. |
 | Power saver / Performance | Güç profili (tuned-ppd üzerinden, şifre istemez). İkisi de kapalıysa Balanced. |
 | Auto layout | AUTO ↔ FREE, `Super+T` ile aynı (bkz. [Otomatik düzen](#otomatik-düzen-auto--free)) |
-| Microphone | Mikrofonu sessize al / aç. Sessizken Waybar'da `MIC off`. |
+| Window gaps | Açık: pencereler arasında ve ekran kenarında 12 px boşluk, bütün pencerelerin köşeleri yuvarlak. Kapalı (varsayılan): pencereler bitişik, köşeler düz. Anında uygulanır, kalıcıdır; açıkken `~/.local/state/settings/gaps.kdl` vardır. Boyutu `quick-settings`'teki `GAPS`. Aramada da var ("gaps"). |
 | Night light | Ekran renklerini sıcak tona çeker (wlsunset, 4000 K). Açıkken gün içinde de sıcak kalır; oturumdan çıkınca kapanır. Waybar'da `NIGHT`. wlsunset kurulu değilse kurulum komutunu bildirimle söyler. |
 | Stay awake | Ekranı açık tutar: boşta kilit ve ekran kapatma durur. Uyku öncesi kilit yine çalışır. Oturumdan çıkınca kapanır. Waybar'da `AWAKE`. |
 | Record screen | Ekran kaydını başlatır (panel kapandıktan sonra) / durdurur. Waybar'da `REC`. |
 | Screenshot | Paneli kapatıp alan seçtirir (`Print` ile aynı) |
 | Edit screenshot | Son ekran görüntüsünü swappy'de açar (`Super+Print` ile aynı) |
-| Window gaps | Açık: pencereler arasında ve ekran kenarında 12 px boşluk, bütün pencerelerin köşeleri yuvarlak. Kapalı (varsayılan): pencereler bitişik, köşeler düz. Anında uygulanır, kalıcıdır; açıkken `~/.local/state/settings/gaps.kdl` vardır. Boyutu `quick-settings`'teki `GAPS`. Aramada da var ("gaps"). |
 | `VOL`, `LCD` | Ses ve laptop ekranı parlaklığı kaydırıcıları |
 | Medya | Bir çalar açıksa: başlık, önceki · oynat/duraklat · sonraki |
 | Notifications | Bildirim geçmişi. Bildirime tıkla: uygulamasını açar · `×`: kapat · `Clear`: hepsini sil |

@@ -87,7 +87,7 @@
     },
 
     "buttons-grid": {
-      "buttons-per-row": 3,
+      "buttons-per-row": 2,
       "actions": [
         {
           "label": "Wi-Fi",
@@ -108,6 +108,12 @@
           "update-command": "sh -c '~/.local/bin/quick-settings dnd status'"
         },
         {
+          "label": "Microphone",
+          "type": "toggle",
+          "command": "sh -c '~/.local/bin/quick-settings mic'",
+          "update-command": "sh -c '~/.local/bin/quick-settings mic status'"
+        },
+        {
           "label": "Power saver",
           "type": "toggle",
           "command": "sh -c '~/.local/bin/quick-settings power-saver'",
@@ -126,10 +132,10 @@
           "update-command": "sh -c '~/.local/bin/quick-settings layout status'"
         },
         {
-          "label": "Microphone",
+          "label": "Window gaps",
           "type": "toggle",
-          "command": "sh -c '~/.local/bin/quick-settings mic'",
-          "update-command": "sh -c '~/.local/bin/quick-settings mic status'"
+          "command": "sh -c '~/.local/bin/quick-settings gaps'",
+          "update-command": "sh -c '~/.local/bin/quick-settings gaps status'"
         },
         {
           "label": "Night light",
@@ -156,12 +162,6 @@
         {
           "label": "Edit screenshot",
           "command": "sh -c '~/.local/bin/quick-settings edit-shot'"
-        },
-        {
-          "label": "Window gaps",
-          "type": "toggle",
-          "command": "sh -c '~/.local/bin/quick-settings gaps'",
-          "update-command": "sh -c '~/.local/bin/quick-settings gaps status'"
         }
       ]
     },
