@@ -1,15 +1,18 @@
 // Pencere kuralları.
 // Açık pencerelerin app-id ve başlıklarını görmek için: niri msg windows
 
-// Tüm pencereler: hafif yuvarlak köşeler (Waybar, fuzzel, mako ile aynı 6 px).
+// Tüm pencereler pencere sınırında kesilir: uygulamanın kendi çizdiği gölge (CSD) bitişik
+// pencerenin üstüne taşmasın (layout.kdl → gaps 0).
 window-rule {
-    geometry-corner-radius 6
     clip-to-geometry true
 }
 
-// Yüzen pencereler zeminden ayrılsın diye yumuşak gölge.
+// Yüzen pencereler: hafif yuvarlak köşeler (fuzzel, mako ile aynı 6 px) ve zeminden ayrılsın
+// diye yumuşak gölge. Döşeli pencerelerin köşeleri düz: aralarında boşluk olmadığından
+// yuvarlak köşeler birleşim yerlerinde arkadaki duvar kağıdını gösterirdi.
 window-rule {
     match is-floating=true
+    geometry-corner-radius 6
     shadow {
         on
     }

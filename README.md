@@ -19,7 +19,8 @@ da GNOME, fark etmez; mevcut masaüstün olduğu gibi kalır. Lisans: [MIT](LICE
 - Bilgisayardan bilgisayara değişenler (ekran ölçeği, klavye düzeni, imleç teması) repoda değil,
   her bilgisayarın kendi `~/.config/niri/local.kdl` dosyasında (bkz. [Kurulum](#bu-bilgisayara-özel-ayarlar-localkdl)).
 - Renkler tek kaynaktan gelir: `theme` komutu (preset ya da duvar kağıdı).
-- Font: Departure Mono (piksel). Köşeler 6 px, boşluklar 12 px, animasyonlar kısa ve sekmesiz.
+- Font: Departure Mono (piksel). Pencereler arasında boşluk yok: döşeli pencereler birbirine ve
+  ekran kenarına bitişik, köşeleri düz; yüzen pencereler 6 px yuvarlak. Animasyonlar kısa ve sekmesiz.
 - **Arayüz İngilizce:** Saat, takvim, panel etiketleri, bildirimler, kilit ekranı, kısayol
   listesi ve komutların ekrana yazdıkları. Türkçe yalnızca bu README'de ve config dosyalarındaki
   açıklama satırlarında var. Yeni bir arayüz metni eklerken de İngilizce yaz.
@@ -504,7 +505,7 @@ Repo'daki her üst klasör bir **stow paketidir**: içindeki yol `~` altına ayn
 | `~/.config/niri/local.kdl` (repoda değil) | Bu bilgisayara özel: laptop ekranının ölçeği ve konumu, klavye düzeni, imleç teması. Şablonu `examples/niri-local.kdl`, bkz. [local.kdl](#bu-bilgisayara-özel-ayarlar-localkdl) |
 | `niri/.config/niri/layout.kdl` | Boşluklar, sütun genişlikleri, odak halkası kalınlığı, gölge, yedek renkler |
 | `niri/.config/niri/binds.kdl` | Bütün kısayollar |
-| `niri/.config/niri/rules.kdl` | Pencere kuralları: yuvarlak köşeler, yüzen pencerelere gölge, hangi pencereler yüzen açılır, video PiP sağ altta, ekran paylaşırken gizlenenler |
+| `niri/.config/niri/rules.kdl` | Pencere kuralları: yüzen pencerelerde yuvarlak köşe ve gölge, hangi pencereler yüzen açılır, video PiP sağ altta, ekran paylaşırken gizlenenler |
 | `niri/.config/niri/animations.kdl` | Animasyonlar |
 
 niri config'i **canlı yenilenir**: kaydettiğin an uygulanır.
