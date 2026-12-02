@@ -19,7 +19,8 @@ da GNOME, fark etmez; mevcut masaüstün olduğu gibi kalır. Lisans: [MIT](LICE
 - Bilgisayardan bilgisayara değişenler (ekran ölçeği, klavye düzeni, imleç teması) repoda değil,
   her bilgisayarın kendi `~/.config/niri/local.kdl` dosyasında (bkz. [Kurulum](#bu-bilgisayara-özel-ayarlar-localkdl)).
 - Renkler tek kaynaktan gelir: `theme` komutu (preset ya da duvar kağıdı).
-- Font: Departure Mono (piksel). Pencereler arasında boşluk yok: döşeli pencereler birbirine ve
+- Font: Hack 14 px (Settings → Appearance → Font ile değişir; piksel font Departure Mono da
+  katalogda). Pencereler arasında boşluk yok: döşeli pencereler birbirine ve
   ekran kenarına bitişik, köşeleri düz; yüzen pencereler 6 px yuvarlak. Hızlı ayarlar → **Window
   gaps** 12 px boşluğu ve yuvarlak köşeleri geri getirir. Animasyonlar kısa ve sekmesiz.
 - **Arayüz İngilizce:** Saat, takvim, panel etiketleri, bildirimler, kilit ekranı, kısayol
@@ -90,6 +91,7 @@ Waybar, swaync gibi servisler bu modda başlamaz: onları yalnızca gerçek otur
 | **Boşluksuz düzen** | Pencereler arasında ve ekran kenarında boşluk yok, döşeli pencerelerin köşeleri düz. Hızlı ayarlar → **Window gaps** eski görünümü (12 px, yuvarlak köşeler) geri getirir. | [Hızlı ayarlar](#hızlı-ayarlar-ve-bildirimler) |
 | **Harici monitörde boş şerit** | Monitör takılınca üstte bar yüksekliğinde boş bir şerit kalıyordu (Waybar yeni ekranda barı çizmiyordu). Artık monitör takılınca Waybar ve dock kendiliğinden yenilenir. | [Ekranlar](#ekranlar) |
 | **Restart / Shut down** | Hızlı ayarlardaki Restart, Shut down ve Night light düğmeleri bu bilgisayarda hiçbir şey yapmıyordu (`session` bağlantısı eksikti). Düzeldi; `./check.sh` artık bağlanmamış dosyaları gösterir. | [Hızlı ayarlar](#hızlı-ayarlar-ve-bildirimler) |
+| **Varsayılan font: Hack** | Panel, terminal, arama, menüler, bildirimler ve kilit ekranı Hack 14 px (önceden Departure Mono 11 px). Piksel görünüme dönmek: `Super+S` → Appearance → Font → Departure Mono ya da `font set departure`. | [Font](#font) |
 | **Hızlı ayarlar düzeni** | Düğmeler iki sütunda anlamlı çiftler: Power saver · Performance, Auto layout · Window gaps … | [Hızlı ayarlar](#hızlı-ayarlar-ve-bildirimler) |
 
 ### Yenilikler (20 Kasım 2026)
@@ -1416,13 +1418,13 @@ Katalog — Settings'in karoları bunlar; boyutlar fontun tasarımına göre ayr
 
 | Font | Görünüm | Kurulum | Panel/foot boyutu |
 |---|---|---|---|
-| Departure Mono | pixel · retro (varsayılan) | adım 3 | 11 px |
+| Departure Mono | pixel · retro | adım 3 | 11 px |
 | JetBrains Mono | clean · minimal | `jetbrains-mono-fonts` | 12 px |
 | IBM Plex Mono | retro-fütüristik | `ibm-plex-mono-fonts` | 12 px |
 | Cozette Vector | pixel · retro | adım 3b | 12 px |
 | Monocraft | fütüristik · pixel | adım 3b | 13 px |
 | Monaspace Neon | fütüristik · minimal | adım 3b | 12 px |
-| Hack | clean · italik (Ptyxis görünümü) | `source-foundry-hack-fonts` | 14 px |
+| Hack | clean · italik (Ptyxis görünümü) · **varsayılan** | `source-foundry-hack-fonts` | 14 px |
 
 Alacritty bu piksel boyutundan punt hesaplar (px × 72/96; örneğin Departure'da 8.25 punt),
 kilit ekranı aygıt pikselini (× 2). Alacritty'de Hack 11 puntu korur — Ptyxis görünümünün aynısı.

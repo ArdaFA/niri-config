@@ -30,7 +30,7 @@ history = 10000
 [font]
 # Ptyxis'in fontu aynen: Hack'in *italik* yüzü, 11 punt. Hack'in kalın ve
 # kalın-italik yüzleri de var; kalınlıklar yapay oluşturulmaz.
-size = 11.0
+size = 11
 
 [font.normal]
 family = "Hack"

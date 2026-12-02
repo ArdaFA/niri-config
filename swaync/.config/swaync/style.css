@@ -32,8 +32,8 @@
 }
 
 * {
-  font-family: "Departure Mono", monospace;
-  font-size: 11px;
+  font-family: "Hack", monospace;
+  font-size: 14px;
   text-shadow: none;
 }
 
@@ -299,5 +299,5 @@ scale slider {
 
 .widget-title > label {
   color: var(--qs-subtle);
-  font-size: 11px;
+  font-size: 14px;
 }

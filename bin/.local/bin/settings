@@ -762,7 +762,7 @@ FALLBACK_COLORS = b"""
 
 # Yalnızca .settings penceresine uygulanır; dosya seçici gibi diyaloglar sistemin temasında kalır.
 CSS = b"""
-.settings, .settings * { font-family: "Departure Mono", monospace; font-size: 11px; }
+.settings, .settings * { font-family: "Hack", monospace; font-size: 14px; }
 .settings { background-color: @panel_bg; color: @panel_fg; }
 .settings label { color: inherit; text-shadow: none; }
 .settings .sidebar { background-color: @panel_surface; }
@@ -776,7 +776,7 @@ CSS = b"""
 .settings .app-title { color: @panel_accent; padding: 20px 24px 14px 24px; }
 .settings .status { color: @panel_muted; padding: 14px 24px; }
 .settings .status.error { color: @panel_accent; }
-.settings .page-title { font-size: 22px; margin-bottom: 4px; }
+.settings .page-title { font-size: 28px; margin-bottom: 4px; }
 .settings .heading { color: @panel_accent; margin-top: 22px; margin-bottom: 6px; }
 .settings .note, .settings .value { color: @panel_muted; }
 .settings .value { color: @panel_subtle; }

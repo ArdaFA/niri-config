@@ -455,7 +455,7 @@ menu {
 menu menuitem { padding: 4px 12px; border-radius: 6px; }
 menu menuitem:hover { background: @panel_overlay; color: @panel_fg; }
 tooltip { background: @panel_bg; color: @panel_fg; border: 1px solid @panel_border; }
-tooltip *, menu * { font-family: "Departure Mono", monospace; font-size: 11px; }
+tooltip *, menu * { font-family: "Hack", monospace; font-size: 14px; }
 """
 
 # panel.css yoksa (ör. theme hiç çalışmadıysa) kullanılacak renkler (media-popup'takiyle aynı).

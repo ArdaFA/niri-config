@@ -31,7 +31,7 @@ BIN = Path(__file__).resolve().parent               # theme, settings burada
 STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state")
 STATE_FILE = STATE / "font.json"
 
-DEFAULT = "departure"
+DEFAULT = "hack"
 
 # Katalog: repoda belgelenmiş ve kurulu gelen fontlar. px = mantıksal nokta
 # (foot pixelsize, panel/menü/bildirim CSS px'i); öteki boyutlar ondan türetilir:

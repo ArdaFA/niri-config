@@ -455,7 +455,7 @@ install_fonts() {
     done
     rm -rf "$tmp"
     fc-cache -f >/dev/null 2>&1 || true
-    has_font "Departure Mono" || warn "Departure Mono (the default font) is still missing; the desktop will use a fallback font."
+    has_font "Hack" || warn "Hack (the default font) is still missing; the desktop will use a fallback font."
 }
 
 # ── FreeBSD: sistem ayarları ──────────────────────────────────────────────

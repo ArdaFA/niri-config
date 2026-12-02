@@ -264,7 +264,7 @@ except (ValueError, ImportError, AttributeError):
 THEME_CSS = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "theme/panel.css"
 
 CSS = b"""
-.island * { font-family: "Departure Mono", monospace; font-size: 11px; }
+.island * { font-family: "Hack", monospace; font-size: 14px; }
 .backdrop { background: transparent; }
 .island {
     background: @panel_bg;
@@ -284,7 +284,7 @@ CSS = b"""
     background: @panel_overlay;
     color: @panel_accent;
     border-radius: 10px;
-    font-size: 22px;
+    font-size: 28px;
 }
 .island button {
     all: unset;

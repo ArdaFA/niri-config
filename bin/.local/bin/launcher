@@ -585,7 +585,7 @@ TITLES = {"calc": "Calculator", "apps": "Applications", "windows": "Windows",
 
 CSS = b"""
 .launcher-win, .backdrop { background: transparent; }
-.launcher * { font-family: "Departure Mono", monospace; font-size: 11px; }
+.launcher * { font-family: "Hack", monospace; font-size: 14px; }
 .launcher {
     background: @panel_bg;
     color: @panel_fg;
@@ -595,8 +595,8 @@ CSS = b"""
 }
 .launcher entry {
     all: unset;
-    font-family: "Departure Mono", monospace;
-    font-size: 22px;
+    font-family: "Hack", monospace;
+    font-size: 28px;
     padding: 14px 18px 12px 18px;
     color: @panel_fg;
     caret-color: @panel_accent;
@@ -616,8 +616,8 @@ CSS = b"""
 .launcher row.item:selected .sub { color: @panel_subtle; }
 .launcher row.header { padding: 8px 18px 3px 18px; }
 .launcher row.header label { color: @panel_muted; }
-.launcher .emoji { font-family: "Noto Color Emoji", sans-serif; font-size: 16px; }
-.launcher .calc .title { font-size: 22px; }
+.launcher .emoji { font-family: "Noto Color Emoji", sans-serif; font-size: 20px; }
+.launcher .calc .title { font-size: 28px; }
 .launcher .footer { padding: 6px 18px 9px 18px; }
 .launcher .footer label { color: @panel_muted; }
 .launcher scrollbar { background: transparent; border: none; }
