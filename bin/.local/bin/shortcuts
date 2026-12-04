@@ -422,6 +422,7 @@ SYNONYMS = {
     "settings": "ayarlar",
     "theme": "tema renk color",
     "clipboard": "pano copy paste",
+    "mouse": "fare click tik button tus",
     "media": "muzik music",
     "fullscreen": "tam ekran",
     "height": "boy yukseklik size",
@@ -465,6 +466,9 @@ KEY_NAMES = {
     "XF86AudioNext": "Next key", "XF86AudioPrev": "Previous key",
     "ISO_Level3_Shift": "AltGr", "BackSpace": "Backspace", "Delete": "Del", "Insert": "Ins",
     "dead_circumflex": "^", "dead_acute": "´", "dead_grave": "`",
+    # Fare tuşları: niri yalnızca bu beşine kısayol verebilir (Since 25.01).
+    "MouseLeft": "Left click", "MouseRight": "Right click", "MouseMiddle": "Middle click",
+    "MouseBack": "Mouse back", "MouseForward": "Mouse forward",
     "#": RANGE,
 }
 # Yakalanan tuşun xkb adı → binds.kdl'deki yazımı ("comma" → "Comma", "page_down" → "Page_Down").
@@ -879,6 +883,8 @@ binds {
     assert key_spelling("comma") == "Comma" and key_spelling("q") == "Q"
     assert key_spelling("Next") == "Page_Down" and key_spelling("F5") == "F5"
     assert key_parts("Mod+Shift+ssharp") == ["Super", "Shift", "ß"]
+    assert key_parts("Mod+MouseBack") == ["Super", "Mouse back"]
+    assert key_spelling("mouseforward") == "MouseForward" and norm_key("Mod+mouseback") == "Mod+mouseback"
     if _xkb() is not None:
         assert key_label("numbersign") == "#" and key_label("udiaeresis") == "Ü", \
             (key_label("numbersign"), key_label("udiaeresis"))

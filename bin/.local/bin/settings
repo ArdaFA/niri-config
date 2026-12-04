@@ -760,6 +760,11 @@ MODIFIER_KEYS = {"Shift_L": "Shift", "Shift_R": "Shift", "Control_L": "Ctrl", "C
 # Super/Ctrl/Alt'sız tek başına kısayol olabilecek tuşlar; harf, Enter, ok… olursa uygulamalarda
 # o tuş çalışmaz olur.
 BARE_KEY_RE = re.compile(r"^(F\d+|Print|Pause|Scroll_Lock|Menu|XF86\w+)$")
+# GTK3'ün fare tuşu numarası → niri adı. GTK Wayland'de numara = evdev kodu - BTN_LEFT + 5:
+# 8 BTN_SIDE, 9 BTN_EXTRA, 10 BTN_FORWARD, 11 BTN_BACK. niri (smithay) SIDE ve BACK'i MouseBack,
+# EXTRA ve FORWARD'ı MouseForward sayar; 12 ve sonrası (BTN_TASK…) niri'de kısayol olamaz.
+MOUSE_BUTTONS = {2: "MouseMiddle", 8: "MouseBack", 9: "MouseForward", 10: "MouseForward",
+                 11: "MouseBack"}
 
 
 def event_mods(event):
@@ -1583,8 +1588,9 @@ class Window(Gtk.ApplicationWindow):
 
     def page_shortcuts(self, title):
         page = self.page(title)
-        page.add(note("Click a shortcut to change it, then press the new keys. Super is the "
-                      "Windows key. Changes apply at once, in the niri session only."))
+        page.add(note("Click a shortcut to change it, then press the new keys or a mouse button "
+                      "(middle, back, forward). Super is the Windows key. Changes apply at "
+                      "once, in the niri session only."))
         bar = Gtk.Box(spacing=8, margin_top=12)
         self.sc_search = Gtk.SearchEntry(placeholder_text="Search, e.g. workspace, screenshot")
         self.sc_search.connect("search-changed", lambda *_: self.filter_shortcuts())
@@ -1754,7 +1760,7 @@ class Window(Gtk.ApplicationWindow):
         pop.get_style_context().add_class("ask")
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         box.add(label("Hold the modifiers and press a number key" if is_range
-                      else "Press the new shortcut"))
+                      else "Press the new keys or a mouse button"))
         keys = label("…", "captured")
         box.add(keys)
         hint = label("Esc cancels" + ("" if on_key else " · Backspace removes it"), "note",
@@ -1764,6 +1770,9 @@ class Window(Gtk.ApplicationWindow):
         self.capture = {"popover": pop, "row": r, "ids": list(ids), "range": is_range,
                         "on_key": on_key, "keys": keys, "hint": hint, "button": button}
         pop.connect("key-press-event", self.on_capture_key)
+        # Modal popover dışarıdaki tıklamaları da alır: orta/geri/ileri tuşu nerede basılsa gelir;
+        # sol/sağ tık ise popover'ın kendi işine (dışarı tıklayınca kapanma) kalır.
+        pop.connect("button-press-event", self.on_capture_button)
         pop.connect("closed", lambda p: self.end_capture(p))
         box.show_all()
         pop.popup()
@@ -1818,6 +1827,49 @@ class Window(Gtk.ApplicationWindow):
         if cap["range"] and not (base.isdigit() and base != "0"):
             cap["hint"].set_text("Press a number key (1–9) together with the modifiers.")
             return True
+        self.offer(cap, key)
+        return True
+
+    def on_capture_button(self, _pop, event):
+        """Fare tuşu: niri yalnızca orta, geri ve ileri tuşlarına kısayol verebilir."""
+        cap = self.capture
+        if cap is None or event.type != Gdk.EventType.BUTTON_PRESS:
+            return cap is not None and event.button not in (1, 3)
+        if event.button in (1, 3):
+            return False                        # sol/sağ tık: popover'a bırak (dışarı = vazgeç)
+        sc = load_shortcuts()
+        mods = event_mods(event)
+        name = MOUSE_BUTTONS.get(event.button)
+        if name is None:
+            cap["keys"].set_text(f"Mouse button {event.button}")
+            cap["hint"].set_text("Apps get this button, but niri can't use it for shortcuts: "
+                                 "only the middle, back and forward buttons. Some mouse "
+                                 "software can make it send a key instead.")
+            return True
+        key = "+".join([m for m in sc.MOD_ORDER if m in mods] + [name])
+        cap["keys"].set_text(sc.key_text(key))
+        if cap["range"]:
+            cap["hint"].set_text("Press a number key (1–9) together with the modifiers.")
+            return True
+        warning = None
+        if name == "MouseMiddle" and "Mod" in mods:
+            cap["hint"].set_text("Super + middle button drags the view in niri. "
+                                 "Try Ctrl or Alt with it.")
+            return True
+        if name == "MouseMiddle" and not mods & {"Ctrl", "Alt"}:
+            cap["hint"].set_text("Add Ctrl or Alt: on its own the middle button pastes text "
+                                 "and opens links in a new tab.")
+            return True
+        if not mods & {"Mod", "Ctrl", "Alt"}:
+            warning = (f"{sc.key_label(name)} on its own: browsers and file managers use this "
+                       "button to go " + ("back" if name == "MouseBack" else "forward") +
+                       "; it would stop working there.")
+        self.offer(cap, key, warning)
+        return True
+
+    def offer(self, cap, key, warning=None):
+        """Yakalanan tuşu kısayola vermeye çalışır: çakışma ya da uyarı varsa önce sorar."""
+        sc = load_shortcuts()
         if cap["range"]:
             prefix = key.split("+")[:-1]
             changes = {i: "+".join(prefix + [cap["row"]["defaults"][i].split("+")[-1]])
@@ -1828,7 +1880,7 @@ class Window(Gtk.ApplicationWindow):
         builtin = [text for i, text in found if i is None]
         if builtin:
             cap["hint"].set_text(f"Built into niri ({builtin[0]}). Try another one.")
-            return True
+            return
         button = cap["button"]
         self.end_capture()
         replaced = {i: None for i, _ in found}
@@ -1839,13 +1891,17 @@ class Window(Gtk.ApplicationWindow):
             shown = sc.key_text(key.rsplit("+", 1)[0] + "+#") if cap["range"] else sc.key_text(key)
             done = lambda: self.save_shortcut_changes(          # noqa: E731
                 {**replaced, **changes}, f"{what}: {shown}")
+        parts = []
         if found:
             names = "\n".join(f"• {text}" for text in dict.fromkeys(t for _, t in found))
-            self.ask(button, f"{sc.key_text(key)} is already used by:\n{names}\n\n"
-                     "Replace it? That one will have no shortcut.", "Replace", done)
+            parts.append(f"{sc.key_text(key)} is already used by:\n{names}\n\n"
+                         "Replace it? That one will have no shortcut.")
+        if warning:
+            parts.append(warning + ("" if found else "\n\nUse it anyway?"))
+        if parts:
+            self.ask(button, "\n\n".join(parts), "Replace" if found else "Use it", done)
         else:
             done()
-        return True
 
     def ask(self, widget, text, yes, on_yes):
         """Küçük soru kutusu: metin, Cancel ve yes düğmesi."""

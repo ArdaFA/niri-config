@@ -943,6 +943,14 @@ elle `niri/.config/niri/binds.kdl`. İkisi de kaydettiğin an geçerli olur.
   ötekinin tuşu kalmaz (*Not set*). `Alt+Tab` gibi niri'nin kendi tuşları verilmez.
 - **Değişen tuşlar** vurgu renginde görünür; yanındaki **Reset** varsayılana döndürür. En altta
   **Reset all** hepsini geri alır (kendi kısayolların kalır).
+- **Fare tuşları:** kutu açıkken farenin **orta**, **geri** ya da **ileri** tuşuna bas (istersen
+  `Super`/`Ctrl`/`Alt` ile). niri yalnızca bu üçüne (ve sol/sağ tıka) kısayol verebilir; başka bir
+  fare tuşuna basınca kutu numarasını söyler ("Mouse button 12"). Tuşu hiç tepki vermiyorsa (ör. DPI
+  tuşu) fare onu kendi içinde kullanıyordur; klavye tuşu gönderen fare tuşları normal tuş gibi
+  yakalanır. Sınırlar: tek başına orta tık olmaz (yapıştırma, yeni sekmede açma),
+  `Super`+orta tık niri'de görünümü sürükler; tek başına geri/ileri olur ama önce sorar, çünkü
+  tarayıcı ve dosya yöneticisi o tuşu geri/ileri için kullanır. Hangi tuşu ne gönderiyor merak
+  edersen: **Add shortcut** → **Press to set** → bas, sonra **Cancel**.
 - **Super+1–9 gibi satırlar** tek seferde değişir: değiştiricilerle birlikte herhangi bir rakama
   bas (ör. `Alt+3` → bütün workspace'ler `Alt+1…9`).
 - **Kendi kısayolun:** **Add shortcut** → bir ad, bir komut (ya da **Choose an app**: uygulamayı
