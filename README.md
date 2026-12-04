@@ -74,7 +74,7 @@ Eski masaüstüne dönmek için aynı menüden **Plasma**'yı (ya da **GNOME**'u
 | `Super+Shift+Enter` | terminal (foot) |
 | `Alt+Space` | arama: uygulama, pencere, dosya, ayar, hesap makinesi, emoji, renk, zamanlayıcı, `>` komut, Bluetooth/Wi-Fi/ses |
 | `Super+Ctrl+V` | pano geçmişi: son kopyaladığın 50 metin |
-| `Super+S` | ayarlar: duvar kağıdı, renkler, monitör, gece ışığı, touchpad, klavye (Türkçe harfler), kilit süresi, varsayılan uygulamalar |
+| `Super+S` | ayarlar: duvar kağıdı, renkler, monitör, gece ışığı, touchpad, klavye (Türkçe harfler), **kısayollar** (gör, değiştir, kendi kısayolunu ekle), kilit süresi, varsayılan uygulamalar |
 | `Super+Q` | pencereyi kapat |
 | `Super+?` (Almanca `Super+Shift+ß`, Türkçe Q `Super+Shift+*`, ABD `Super+Shift+/`) | ekranda kısa kısayol listesi |
 | `Alt+Space` → `shortcuts` (ya da `kısayollar`) | **bütün** kısayollar, aranabilir pencere |
@@ -82,6 +82,12 @@ Eski masaüstüne dönmek için aynı menüden **Plasma**'yı (ya da **GNOME**'u
 
 **KDE içinde pencere olarak denemek:** Konsole'da `niri` yaz. Bu modda Mod tuşu **Alt**'tır.
 Waybar, swaync gibi servisler bu modda başlamaz: onları yalnızca gerçek oturum açar.
+
+### Yenilikler (4 Aralık 2026)
+
+| Ne | Nasıl kullanılır | Bölüm |
+|---|---|---|
+| **Kısayollar ayarlarda** | `Super+S` → **Shortcuts**: bütün kısayollar, aranabilir. Bir tuşa tıkla, yenisine bas; başka bir kısayolun tuşuysa sorar. **Add shortcut**: bir uygulamaya ya da komuta kendi kısayolunu ver. Repodaki `binds.kdl` değişmez. | [Kısayolları değiştirmek](#kısayolları-değiştirmek-ayarlar--shortcuts) |
 
 ### Yenilikler (2 Aralık 2026)
 
@@ -159,6 +165,7 @@ All settings. Her değişiklik anında uygulanır, "Apply" düğmesi yok. `Esc` 
 | **Displays** | Harici monitörün laptopa göre yeri (`Super+P` ile aynı, her monitör hatırlanır), gece ışığı, sıcaklığı ve **Turn on automatically** (19:00'da açılır, 07:00'de kapanır) |
 | **Touchpad** | Dokunarak tıklama, doğal kaydırma, imleç hızı |
 | **Keyboard** | **Turkish letters** (yalnızca sistemin düzeni Almancaysa görünür; Türkçe klavyede zaten gerek yok): Almanca düzen aynen kalır, ek olarak `AltGr+S` → ş, `AltGr+G` → ğ, `AltGr+I` → ı, `AltGr+C` → ç; `Shift` eklersen Ş Ğ İ Ç. Hemen yanında deneme kutusu. Tuş tekrarı: bekleme süresi ve hızı. |
+| **Shortcuts** | Bütün kısayollar, aranabilir. Tuşa tıkla → yeni tuşlara bas; **Add shortcut** ile kendi kısayolun (uygulama ya da komut). Ayrıntı: [Kısayolları değiştirmek](#kısayolları-değiştirmek-ayarlar--shortcuts) |
 | **Screen lock** | Kaç dakika boşta kalınca kilitlensin (ekran 30 sn sonra kapanır) |
 | **Default apps** | Hangi uygulama açsın: web bağlantıları, klasörler, metin, resim, PDF, video, müzik, arşiv, e-posta. Liste o türü açabilen kurulu uygulamalardan gelir. |
 
@@ -173,6 +180,7 @@ değiştirilebiliyor:
 | Font | `font` komutu: repodaki config'lerdeki font satırlarını yazar; kayıtlı seçim `~/.local/state/font.json` (bkz. [Font](#font)) |
 | Terminal saydamlığı | `~/.local/state/settings/settings.json` → `terminal_opacity`; `theme` onu foot'un renk dosyasına (`~/.local/state/theme/foot.ini`) `alpha=` olarak yazar, uygulama da kaydırınca o satırı hemen değiştirir. Alacritty, Ptyxis görünümüyle opak; istersen aynı ayarı `alacritty/.config/alacritty/alacritty.toml` → `opacity =` satırından elle ver (bkz. [Terminal saydamlığı](#terminal-saydamlığı)) |
 | Touchpad, klavye | `~/.local/state/settings/niri.kdl`. Klavye bloğu yalnızca varsayılandan farklıysa yazılır. Klavye düzeni sistemden gelir (`localectl status`); yalnızca *Turkish letters* açıksa `layout "de"` + `variant "tr"` yazılır (xkb'deki hazır *Turkish (Germany)* düzeni, sistemdeki ek seçenekler korunur). Yalnızca niri'de geçerli; KDE ve giriş ekranı kendi ayarında kalır. `config.kdl` bunu `input.kdl` ve `local.kdl`'den sonra okur; niri touchpad bloklarını birleştirmediği için uygulamada bir kez touchpad ayarı değiştirince `input.kdl`'deki touchpad bloğu yerine bu geçerli olur. |
+| Kısayollar | `~/.local/state/settings/shortcuts.json` (kayıt) ve ondan üretilen `~/.local/state/settings/binds.kdl`. `config.kdl` bunu `binds.kdl`'den sonra okur; aynı tuş sonrakinde geçerli olur. Repodaki `binds.kdl`'ye dokunulmaz. Hepsini geri almak: `shortcuts reset`. |
 | Kilit süresi, gece ışığının sıcaklığı ve otomatiği | `~/.local/state/settings/services.env`. `swayidle.service` ve `night-light.service` okur; dosya yoksa servis dosyalarındaki varsayılanlar geçerli (5 dk, 4000 K). |
 | Varsayılan uygulamalar | `~/.config/niri-mimeapps.list`. XDG kuralı: `XDG_CURRENT_DESKTOP=niri` olan oturum bu dosyayı `mimeapps.list`'ten önce okur, KDE hiç okumaz. Yani KDE'deki seçimlerin değişmez; niri'de seçmediğin türler KDE'deki gibi kalır. Bir kategori seçilince o uygulamanın desteklediği bütün türleri yazılır (ör. Images → png, jpeg, webp…). Elle de düzenlenebilir; örneğin varsayılan terminal `x-scheme-handler/terminal=Alacritty.desktop;` satırı elle eklendi; silersen niri yine KDE'nin seçimlerine döner. |
 
@@ -183,9 +191,9 @@ değiştirilebiliyor:
 - **Temayla birlikte değişir:** renkleri temanın paletinden alır; tema değişince kendisi de
   anında yeni renklere geçer.
 - **Komut satırından belli bir sayfa:** `settings displays` (ya da `appearance`, `touchpad`,
-  `lock`, `apps`). Pencere zaten açıksa yenisi açılmaz, o sayfaya geçer.
+  `keyboard`, `shortcuts`, `lock`, `apps`). Pencere zaten açıksa yenisi açılmaz, o sayfaya geçer.
 - Bilerek olmayanlar: Wi-Fi, Bluetooth, ses (hızlı ayarlar ve kendi pencereleri var), klavye
-  düzeni, kısayollar. Bunlar için dosyalar: [Hangi dosya neyi kontrol ediyor](#hangi-dosya-neyi-kontrol-ediyor).
+  düzeni. Bunlar için dosyalar: [Hangi dosya neyi kontrol ediyor](#hangi-dosya-neyi-kontrol-ediyor).
 
 ---
 
@@ -582,7 +590,7 @@ niri config'i **canlı yenilenir**: kaydettiğin an uygulanır.
 | `systemd/.config/systemd/user/clipboard-history.service` | Her kopyalamayı `clipboard store`'a verir (`wl-paste --watch`) |
 | `bin/.local/bin/settings` | Ayarlar penceresi (`Super+S`), bkz. [Ayarlar uygulaması](#ayarlar-uygulaması) |
 | `bin/.local/share/applications/dotfiles.settings.desktop` | Ayarlar penceresinin başlatıcıdaki kaydı (KDE menüsünde gizli) |
-| `bin/.local/bin/shortcuts` | Bütün kısayollar penceresi: `binds.kdl`'yi okur, aranabilir; `shortcuts list` terminalde |
+| `bin/.local/bin/shortcuts` | Bütün kısayollar penceresi: `binds.kdl`'yi (ve Ayarlar → Shortcuts'taki değişiklikleri) okur, aranabilir; `shortcuts list` terminalde, `shortcuts reset` değişiklikleri geri alır. Ayarlar uygulaması kısayol sayfası için bunu modül olarak kullanır. |
 | `bin/.local/share/applications/dotfiles.shortcuts.desktop` | Kısayollar penceresinin aramadaki kaydı ("Shortcuts", Türkçe anahtar kelimelerle; KDE menüsünde gizli) |
 | `bin/.local/bin/displays` | Harici monitörün laptopa göre yeri (üst/alt/sol/sağ), her monitör için ayrı hatırlanır, bkz. [Ekranlar](#ekranlar) |
 | `systemd/.config/systemd/user/displays-watch.service` | Monitör takılınca Waybar'ı ve dock'u yeniden başlatır (`displays watch`; Waybar 0.14 yeni ekranda barı bazen çizmiyor), bkz. [Ekranlar](#ekranlar) |
@@ -609,7 +617,7 @@ niri config'i **canlı yenilenir**: kaydettiğin an uygulanır.
 | `~/.local/state/theme/` | `theme` komutunun ürettiği renk dosyaları, kayıtlı seçim, duvar kağıdı bağlantısı |
 | `~/.local/state/dock/` | Dock'un sabitleri ve önerilmeyenleri (`state.json`), uygulama kullanım puanları (`usage.json`) |
 | `~/.local/state/displays/` | `displays` komutunun hatırladığı monitör yerleri (`state.json`) ve niri'nin okuduğu `niri.kdl` |
-| `~/.local/state/settings/` | Ayarlar uygulamasının yazdıkları: touchpad ve klavye (`niri.kdl`), kilit süresi ve gece ışığı (`services.env`), terminal saydamlığı ve diğer değerler (`settings.json`). Hızlı ayarlar → Window gaps açıkken `gaps.kdl` |
+| `~/.local/state/settings/` | Ayarlar uygulamasının yazdıkları: touchpad ve klavye (`niri.kdl`), değiştirilen kısayollar (`shortcuts.json` → `binds.kdl`), kilit süresi ve gece ışığı (`services.env`), terminal saydamlığı ve diğer değerler (`settings.json`). Hızlı ayarlar → Window gaps açıkken `gaps.kdl` |
 | `~/.cache/settings/` | Duvar kağıtlarının küçük resimleri (silinebilir, yeniden üretilir) |
 | `~/.config/niri-mimeapps.list` | Ayarlar → Default apps'in yazdığı, yalnızca niri oturumunun okuduğu varsayılan uygulamalar |
 | `~/.local/state/launcher/` | Arama penceresinin hatırladığı sık kullanılan uygulamalar, emojiler ve `>` komutları |
@@ -910,7 +918,8 @@ systemctl --user stop layout-mode       # bu oturum için kapat (pencereler oldu
 
 ## Kısayollar
 
-Değiştirmek için: `niri/.config/niri/binds.kdl`. Kaydettiğin an geçerli olur.
+Değiştirmek için: **`Super+S` → Shortcuts** (bkz. [aşağıda](#kısayolları-değiştirmek-ayarlar--shortcuts)) ya da
+elle `niri/.config/niri/binds.kdl`. İkisi de kaydettiğin an geçerli olur.
 
 - **Mod** = Super (Windows tuşu). KDE içinde pencere olarak açıkken Mod = Alt.
 - Kalıp: **Ctrl** = taşı, **Shift** = monitör ya da dikey, **Shift+Ctrl** = monitöre taşı.
@@ -921,6 +930,35 @@ Değiştirmek için: `niri/.config/niri/binds.kdl`. Kaydettiğin an geçerli olu
   `shortcuts list`. niri'nin kendi bildiği `Alt+Tab` ve `Super` + sürükle de listede.
 - Ekranda kısa liste: `Super+?` (Almanca `Super+Shift+ß`, Türkçe Q `Super+Shift+*`, ABD `Super+Shift+/`). Listedeki açıklamalar İngilizce; `binds.kdl`'de
   `hotkey-overlay-title="…"` ile yazılıyor.
+
+### Kısayolları değiştirmek (Ayarlar → Shortcuts)
+
+`Super+S` → **Shortcuts** bütün kısayolları bölüm bölüm gösterir; üstteki kutuya yazarak ara
+(`workspace`, `pano`, `screenshot` …).
+
+- **Değiştirmek:** satırdaki tuşa tıkla, açılan kutu yeni tuşları bekler; bas (ör. `Super+B`).
+  Kutu açıkken niri kısayolları bırakır, yani `Super+Q` gibi tuşlar pencereyi kapatmaz, kaydedilir.
+  `Esc` vazgeçer, `Backspace` o kısayolu tuşsuz bırakır (*Not set*; tıklayıp yeniden verebilirsin).
+- **Çakışma:** basılan tuş başka bir kısayolunsa sorar: **Replace** dersen tuş bu kısayola geçer,
+  ötekinin tuşu kalmaz (*Not set*). `Alt+Tab` gibi niri'nin kendi tuşları verilmez.
+- **Değişen tuşlar** vurgu renginde görünür; yanındaki **Reset** varsayılana döndürür. En altta
+  **Reset all** hepsini geri alır (kendi kısayolların kalır).
+- **Super+1–9 gibi satırlar** tek seferde değişir: değiştiricilerle birlikte herhangi bir rakama
+  bas (ör. `Alt+3` → bütün workspace'ler `Alt+1…9`).
+- **Kendi kısayolun:** **Add shortcut** → bir ad, bir komut (ya da **Choose an app**: uygulamayı
+  `gtk-launch` ile açar) ve tuşlar. **Your shortcuts** bölümünde görünür; **Edit** / **Delete**.
+  Komut `sh -c` ile çalışır, `~` ve `&&` kullanılabilir. (`~/.local/bin` niri'nin PATH'inde yok:
+  kendi betiklerin için tam yol yaz, ör. `~/.local/bin/clipboard clear`.)
+- Tek başına harf ya da `Enter` gibi tuşlar verilmez (uygulamalarda çalışmaz olurdu): `Super`, `Ctrl`
+  ya da `Alt` ekle. `F1`–`F12`, `Print` ve medya tuşları tek başına olur.
+- **Nereye yazılır:** `~/.local/state/settings/shortcuts.json` (kayıt) ve ondan üretilen
+  `~/.local/state/settings/binds.kdl`. `config.kdl` onu repodaki `binds.kdl`'den sonra okur; niri'de
+  aynı tuş sonraki dosyada geçerli olur. Repodaki `binds.kdl` hiç değişmez, `git pull` ile gelen
+  yeni kısayollar da gelir. niri'de bir kısayolu silmek yok: boşa çıkan tuş, hiçbir şey yapmayan
+  `spawn "true"`'ya bağlanır. Dosya yazılmadan önce `niri validate` ile denetlenir.
+- **Geri almak (terminalden):** `shortcuts reset`: bütün değişiklikler ve kendi kısayolların
+  gider, kayıt `shortcuts.json.bak` olarak saklanır.
+- `Super+?` listesi ve `shortcuts` penceresi değişen tuşları gösterir.
 
 ### Genel
 

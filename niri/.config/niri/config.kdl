@@ -11,6 +11,8 @@
 //   ~/.local/state/displays/niri.kdl  harici monitörlerin yeri — `displays` komutu üretir (Super+P)
 //   layout.kdl   boşluklar, sütun genişlikleri, odak halkası
 //   binds.kdl    kısayollar
+//   ~/.local/state/settings/binds.kdl  Settings → Shortcuts'ta değiştirdiğin tuşlar ve kendi
+//                kısayolların (settings yazar; binds.kdl'deki aynı tuşun yerine geçer)
 //   rules.kdl    pencere kuralları (köşeler, gölgeler, yüzen pencereler)
 //   animations.kdl  animasyonlar
 //   ~/.local/state/settings/gaps.kdl  Hızlı ayarlar → Window gaps açıkken: pencereler arası
@@ -25,6 +27,7 @@ include optional=true "~/.local/state/settings/niri.kdl"
 include optional=true "~/.local/state/displays/niri.kdl"
 include "layout.kdl"
 include "binds.kdl"
+include optional=true "~/.local/state/settings/binds.kdl"
 include "rules.kdl"
 include "animations.kdl"
 include optional=true "~/.local/state/settings/gaps.kdl"

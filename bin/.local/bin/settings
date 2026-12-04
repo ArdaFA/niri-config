@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """settings — the settings window of this niri desktop (Super+S).
 
-  settings [appearance|displays|touchpad|keyboard|lock|apps]   open the window (on that page)
+  settings [appearance|displays|touchpad|keyboard|shortcuts|lock|apps]   open the window (on that page)
   settings selftest                                   check the file writers (check.sh)
 
   Appearance   wallpaper, colors (a preset or taken from the wallpaper), font, terminal opacity
   Displays     where the external monitor sits, night light and its warmth
   Touchpad     tap to click, natural scrolling, pointer speed
   Keyboard     key repeat; Turkish letters (AltGr) when the system layout is German
+  Shortcuts    every shortcut; change its keys, add your own (an app or a command)
   Screen lock  how long the computer may stay idle before it locks
   Default apps which app opens web links, folders, images, PDFs, videos… in this session
 
@@ -26,6 +27,8 @@ Every change applies at once; there is no Apply button.
 #                      anında uygular (yalnızca niri; KDE ve giriş ekranı kendi ayarında kalır)
 #       services.env   swayidle.service ve night-light.service okur (EnvironmentFile)
 #       settings.json  bu pencerenin hatırladığı değerler
+#   kısayollar             → `shortcuts` modülü: ~/.local/state/settings/{shortcuts.json, binds.kdl}
+#       (repodaki binds.kdl'ye dokunulmaz; config.kdl üretilen binds.kdl'yi ondan sonra okur)
 #   varsayılan uygulamalar → ~/.config/niri-mimeapps.list: XDG kuralı gereği yalnızca
 #       XDG_CURRENT_DESKTOP=niri olan oturum okur ve mimeapps.list'ten önce gelir; KDE'nin
 #       seçimleri (mimeapps.list) değişmez
@@ -40,6 +43,7 @@ import json
 import math
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -81,7 +85,8 @@ THEME_STATE = STATE_HOME / "theme"
 THUMBS = CACHE_HOME / "settings" / "thumbnails"
 
 PAGES = (("appearance", "Appearance"), ("displays", "Displays"), ("touchpad", "Touchpad"),
-         ("keyboard", "Keyboard"), ("lock", "Screen lock"), ("apps", "Default apps"))
+         ("keyboard", "Keyboard"), ("shortcuts", "Shortcuts"), ("lock", "Screen lock"),
+         ("apps", "Default apps"))
 DEFAULTS = {"tap": True, "natural_scroll": False, "pointer_speed": 0.0,
             "lock_after": 300, "night_temp": 4000, "night_auto": False,
             "turkish_letters": False, "repeat_delay": 600, "repeat_rate": 25,
@@ -356,6 +361,17 @@ def set_default_app(app_id, types, supported, path=None):
 def load_displays():
     """`displays` komutunu modül olarak yükler: monitörü bulma kuralları tek yerde kalsın."""
     loader = importlib.machinery.SourceFileLoader("displays_cli", str(BIN / "displays"))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+@cache
+def load_shortcuts():
+    """`shortcuts` komutunu modül olarak yükler: binds.kdl okuma, açıklamalar, değişiklikleri
+    uygulama ve niri dosyasını yazma tek yerde kalsın."""
+    loader = importlib.machinery.SourceFileLoader("shortcuts_cli", str(BIN / "shortcuts"))
     spec = importlib.util.spec_from_loader(loader.name, loader)
     module = importlib.util.module_from_spec(spec)
     loader.exec_module(module)
@@ -681,6 +697,87 @@ class AppButton(Gtk.MenuButton):
         self.on_pick(item.app)
 
 
+def launch_command(app):
+    """Uygulamayı açan kabuk komutu (kendi kısayolların için): gtk-launch <id>."""
+    app_id = (app.get_id() or "").removesuffix(".desktop")
+    if app_id and shutil.which("gtk-launch"):
+        return "gtk-launch " + shlex.quote(app_id)
+    path = app.get_filename() if isinstance(app, DesktopAppInfo) else None
+    if path:
+        return "gio launch " + shlex.quote(path)
+    return app.get_commandline() or app.get_executable() or ""
+
+
+class AppPicker(Gtk.MenuButton):
+    """"Choose an app" düğmesi: menüde görünen bütün uygulamalar; liste ilk açılışta dolar."""
+
+    def __init__(self, on_pick):
+        super().__init__()
+        self.on_pick, self.loaded = on_pick, False
+        box = Gtk.Box(spacing=8)
+        box.add(label("Choose an app"))
+        box.add(Gtk.Image.new_from_icon_name("pan-down-symbolic", Gtk.IconSize.MENU))
+        self.add(box)
+        self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        self.list.connect("row-activated", self.picked)
+        scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER,
+                                      propagate_natural_height=True, max_content_height=360,
+                                      min_content_width=280)
+        scroller.add(self.list)
+        scroller.show_all()
+        self.popover = Gtk.Popover()
+        self.popover.get_style_context().add_class("apps")
+        self.popover.add(scroller)
+        self.set_popover(self.popover)
+        self.connect("toggled", self.load)
+
+    def load(self, *_):
+        if self.loaded or not self.get_active():
+            return
+        self.loaded = True
+        apps = {a.get_id(): a for a in Gio.AppInfo.get_all() if a.should_show() and a.get_id()}
+        for app in sorted(apps.values(), key=lambda a: a.get_display_name().lower()):
+            item = Gtk.ListBoxRow()
+            item.app = app
+            box = Gtk.Box(spacing=10)
+            box.add(Gtk.Image(gicon=app_icon(app), pixel_size=ICON_PX))
+            box.add(label(app.get_display_name()))
+            item.add(box)
+            item.show_all()
+            self.list.add(item)
+
+    def picked(self, _list, item):
+        self.popover.popdown()
+        self.on_pick(item.app)
+
+
+# Tuş yakalama (Settings → Shortcuts). Değiştirici tuşun kendisi basılınca kısayol bitmemiştir.
+MODIFIER_KEYS = {"Shift_L": "Shift", "Shift_R": "Shift", "Control_L": "Ctrl", "Control_R": "Ctrl",
+                 "Alt_L": "Alt", "Alt_R": "Alt", "Meta_L": "Alt", "Meta_R": "Alt",
+                 "Super_L": "Mod", "Super_R": "Mod", "Hyper_L": "Mod", "Hyper_R": "Mod",
+                 "ISO_Level3_Shift": "ISO_Level3_Shift", "ISO_Level5_Shift": "ISO_Level5_Shift",
+                 "Caps_Lock": None, "Num_Lock": None, "ISO_Group_Shift": None}
+# Super/Ctrl/Alt'sız tek başına kısayol olabilecek tuşlar; harf, Enter, ok… olursa uygulamalarda
+# o tuş çalışmaz olur.
+BARE_KEY_RE = re.compile(r"^(F\d+|Print|Pause|Scroll_Lock|Menu|XF86\w+)$")
+
+
+def event_mods(event):
+    state, M = event.state, Gdk.ModifierType
+    mods = set()
+    if state & (M.SUPER_MASK | M.MOD4_MASK):
+        mods.add("Mod")
+    if state & M.CONTROL_MASK:
+        mods.add("Ctrl")
+    if state & M.MOD1_MASK:
+        mods.add("Alt")
+    if state & M.SHIFT_MASK:
+        mods.add("Shift")
+    if state & M.MOD5_MASK:
+        mods.add("ISO_Level3_Shift")
+    return mods
+
+
 class Switch(Gtk.Switch):
     def __init__(self, on_toggle):
         super().__init__()
@@ -860,13 +957,42 @@ CSS = b"""
 .settings .app-button { padding: 4px 10px; min-width: 200px; }
 .settings .app-button label { padding-right: 6px; }
 .settings popover.apps {
-    background-color: @panel_surface; border: 1px solid @panel_overlay; border-radius: 10px;
+    background-color: @panel_surface; color: @panel_fg; border: 1px solid @panel_overlay; border-radius: 10px;
     box-shadow: none; padding: 6px;
 }
 .settings popover.apps list { background: transparent; }
-.settings popover.apps row { padding: 6px 10px; border-radius: 6px; color: @panel_fg; outline: none; }
+.settings popover.apps row {
+    padding: 6px 10px; border-radius: 6px; color: @panel_fg; outline: none;
+    background-color: transparent;
+}
 .settings popover.apps row:hover { background-color: @panel_overlay; }
 .settings popover.apps row.current { color: @panel_accent; }
+
+.settings button.keys { background-color: transparent; border-color: transparent; padding: 3px 5px; }
+.settings button.keys:hover { background-color: @panel_surface; border-color: @panel_overlay; }
+.settings .key {
+    background-color: @panel_surface; color: @panel_fg; border: 1px solid @panel_overlay;
+    border-bottom-width: 2px; border-radius: 5px; padding: 1px 7px; min-width: 10px;
+}
+.settings button.keys.changed .key { color: @panel_accent; }
+.settings button.keys .unset { color: @panel_muted; padding: 1px 4px; }
+.settings button.small { padding: 3px 9px; color: @panel_subtle; }
+.settings button.small:hover { color: @panel_fg; }
+.settings .fixed .key { color: @panel_subtle; }
+.settings .form {
+    background-color: @panel_surface; border: 1px solid @panel_overlay; border-radius: 10px;
+    padding: 16px 18px; margin-top: 12px; margin-bottom: 6px;
+}
+.settings .form entry { background-color: @panel_bg; }
+.settings .form button.keys { border-color: @panel_overlay; }
+.settings .form .heading { margin-top: 0; }
+.settings .form-error { color: @panel_accent; background: none; }
+.settings popover.ask {
+    background-color: @panel_surface; color: @panel_fg; border: 1px solid @panel_overlay;
+    border-radius: 10px; box-shadow: none; padding: 14px 16px;
+}
+.settings popover.ask .captured { color: @panel_accent; font-size: 18px; }
+.settings popover.ask .key { background-color: @panel_bg; }
 
 .settings scrollbar { background: transparent; border: none; }
 .settings scrollbar slider { background-color: @panel_overlay; border: none; border-radius: 4px; min-width: 6px; }
@@ -918,7 +1044,7 @@ class Window(Gtk.ApplicationWindow):
             item.add(label(title))
             self.nav.add(item)
         self.nav.connect("row-selected", self.on_nav)
-        self.status_label = label("", "status", wrap=True, max_width_chars=18, valign=Gtk.Align.END)
+        self.status_label = label("", "status", wrap=True, max_width_chars=13, valign=Gtk.Align.END)
 
         sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         sidebar.get_style_context().add_class("sidebar")
@@ -959,6 +1085,9 @@ class Window(Gtk.ApplicationWindow):
 
     def on_key(self, _w, event):
         ctrl = event.state & Gdk.ModifierType.CONTROL_MASK
+        if event.keyval == Gdk.KEY_Escape and self.form is not None:
+            self.close_form()                      # Esc önce açık formu kapatır
+            return True
         if event.keyval == Gdk.KEY_Escape or (ctrl and event.keyval in (Gdk.KEY_w, Gdk.KEY_q)):
             self.close()
             return True
@@ -1445,6 +1574,456 @@ class Window(Gtk.ApplicationWindow):
             self.status(f"Could not save: {e.strerror}", error=True)
             return
         self.status(f"{name}: {app.get_display_name()}")
+
+    # ── Shortcuts ──
+    #
+    # Liste `shortcuts` modülünden gelir (binds.kdl + yapılan değişiklikler). Bir tuşa tıklayınca
+    # açılan kutu klavyeyi yakalar (Gdk seat grab); GTK bunu Wayland'de "keyboard shortcuts
+    # inhibit" olarak niri'ye iletir, böylece Super+Q gibi tuşlar pencereyi kapatmaz, buraya gelir.
+
+    def page_shortcuts(self, title):
+        page = self.page(title)
+        page.add(note("Click a shortcut to change it, then press the new keys. Super is the "
+                      "Windows key. Changes apply at once, in the niri session only."))
+        bar = Gtk.Box(spacing=8, margin_top=12)
+        self.sc_search = Gtk.SearchEntry(placeholder_text="Search, e.g. workspace, screenshot")
+        self.sc_search.connect("search-changed", lambda *_: self.filter_shortcuts())
+        bar.pack_start(self.sc_search, True, True, 0)
+        add = Gtk.Button(label="Add shortcut")
+        add.connect("clicked", lambda *_: self.open_form(None))
+        bar.add(add)
+        page.add(bar)
+        page.add(self.shortcut_form())
+        self.sc_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        page.add(self.sc_list)
+        self.sc_empty = label("No shortcut matches.", "note", margin_top=16)
+        self.sc_empty.set_no_show_all(True)
+        page.add(self.sc_empty)
+        self.sc_reset = Gtk.Button(label="Reset all")
+        self.sc_reset.connect("clicked", self.on_reset_all)
+        self.sc_reset_row = row("Back to the defaults", self.sc_reset,
+                                "Every changed key goes back to its default. "
+                                "Your own shortcuts stay.")
+        self.sc_reset_row.set_margin_top(14)
+        self.sc_reset_row.set_no_show_all(True)
+        page.add(self.sc_reset_row)
+        self.sc_stamp, self.capture, self.sc_sections, self.sc_ov = None, None, [], None
+        return page, self.refresh_shortcuts
+
+    def refresh_shortcuts(self, force=False):
+        if self.capture is not None:
+            return
+        sc = load_shortcuts()
+        stamp = []
+        for path in [p for p, _ in sc.binds_files()] + [sc.OVERRIDES]:
+            try:
+                stamp.append(path.stat().st_mtime_ns)
+            except OSError:
+                stamp.append(None)
+        if stamp == self.sc_stamp and not force:
+            return
+        self.sc_stamp = stamp
+        self.sc_base = sc.base_binds()
+        self.sc_ov = sc.load_overrides()
+        self.sc_effective = sc.apply_overrides(self.sc_base, self.sc_ov)
+        for child in self.sc_list.get_children():
+            child.destroy()
+        self.sc_sections = []
+        for section, rows in sc.build(self.sc_effective, keep_empty=True):
+            heading = label(section, "heading")
+            self.sc_list.add(heading)
+            widgets = []
+            for r in rows:
+                widget = self.shortcut_row(r)
+                self.sc_list.add(widget)
+                widgets.append((r, widget))
+            self.sc_sections.append((heading, widgets))
+        self.sc_list.show_all()
+        # no_show_all: pencerenin show_all()'u açmasın; açarken önce kaldırılmalı (yoksa
+        # show_all çocukları göstermez, boş bir satır kalır).
+        if self.sc_ov["moved"]:
+            self.sc_reset_row.set_no_show_all(False)
+            self.sc_reset_row.show_all()
+        else:
+            self.sc_reset_row.hide()
+        self.filter_shortcuts()
+
+    def filter_shortcuts(self):
+        sc = load_shortcuts()
+        query = self.sc_search.get_text()
+        shown = 0
+        for heading, widgets in self.sc_sections:
+            visible = 0
+            for r, widget in widgets:
+                ok = sc.matches(r, query)
+                widget.set_visible(ok)
+                visible += ok
+            heading.set_visible(visible > 0)
+            shown += visible
+        self.sc_empty.set_visible(shown == 0)
+
+    @staticmethod
+    def key_caps(parts):
+        box = Gtk.Box(spacing=3)
+        for part in parts:
+            box.add(label(part, "key", xalign=0.5))
+        return box
+
+    def default_keys(self, r, ids):
+        """Kısayolun binds.kdl'deki tuşları, ekrandaki yazımıyla ("Super+Q", "Super+1–9")."""
+        sc = load_shortcuts()
+        keys = [r["defaults"][i] for i in ids if i in r["defaults"]]
+        if r["range"] and keys:
+            return sc.key_text("+".join(keys[0].split("+")[:-1] + ["#"]))
+        return " / ".join(sc.key_text(k) for k in keys)
+
+    def shortcut_row(self, r):
+        box = Gtk.Box(spacing=16)
+        box.get_style_context().add_class("row")
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, valign=Gtk.Align.CENTER)
+        text.add(label(r["text"], wrap=True, max_width_chars=34))
+        if r["command"] is not None:
+            text.add(label(r["command"], "note", ellipsize=Pango.EllipsizeMode.END,
+                           max_width_chars=34))
+        box.pack_start(text, True, True, 0)
+        keys = Gtk.Box(spacing=4, valign=Gtk.Align.CENTER)
+        # Çok tuşlu satırlarda (Super+Shift+ß / Super+Shift+/ / …) tuşlar alt alta: yan yana
+        # dursa açıklama sözcük sözcük kırılıyor.
+        stacked = len(r["keys"]) > 1 and sum(map(len, r["keys"])) > 5
+        chips = Gtk.Box(orientation=Gtk.Orientation.VERTICAL if stacked else Gtk.Orientation.HORIZONTAL,
+                        spacing=2 if stacked else 4 if r["ids"] else 14, valign=Gtk.Align.CENTER)
+        keys.add(chips)
+        if not r["ids"]:                         # niri'nin kendi tuşları: değiştirilemez
+            for parts in r["keys"]:
+                caps = self.key_caps(parts)
+                caps.set_halign(Gtk.Align.END)
+                caps.get_style_context().add_class("fixed")
+                chips.add(caps)
+            keys.set_tooltip_text("Built into niri; can't be changed here")
+        else:
+            for chip in r["chips"] or [None]:
+                button = self.key_button(r, chip)
+                button.set_halign(Gtk.Align.END)
+                chips.add(button)
+            if r["custom"] is not None:
+                edit = Gtk.Button(label="Edit")
+                edit.connect("clicked", lambda _b: self.open_form(r))
+                delete = Gtk.Button(label="Delete")
+                delete.connect("clicked", lambda b: self.ask(
+                    b, f"Delete “{r['text']}”?", "Delete", lambda: self.delete_custom(r["custom"])))
+                for b in (edit, delete):
+                    b.get_style_context().add_class("small")
+                    keys.add(b)
+            elif r["changed"]:
+                reset = Gtk.Button(label="Reset")
+                reset.get_style_context().add_class("small")
+                reset.set_tooltip_text(f"Back to {self.default_keys(r, r['ids'])}")
+                reset.connect("clicked", lambda b: self.reset_row(b, r))
+                keys.add(reset)
+        box.pack_end(keys, False, False, 0)
+        return box
+
+    def key_button(self, r, chip):
+        button = Gtk.Button()
+        ctx = button.get_style_context()
+        ctx.add_class("keys")
+        if chip is None:
+            button.add(label("Not set", "unset"))
+            button.set_tooltip_text("Click to give it a shortcut")
+        else:
+            button.add(self.key_caps(chip["parts"]))
+            if chip["changed"]:
+                ctx.add_class("changed")
+                button.set_tooltip_text(f"Changed; the default is {self.default_keys(r, chip['ids'])}")
+            else:
+                button.set_tooltip_text("Click to change")
+        button.connect("clicked", lambda b: self.start_capture(b, r, chip))
+        return button
+
+    # Tuş yakalama
+
+    def start_capture(self, button, r, chip, on_key=None, ids=None):
+        """Yeni tuşları bekler. Satırdaki bir tuş için (r, chip) ya da formdaki kısayol için
+        (on_key(tuş, yerinden edilenler) ve ids)."""
+        if self.capture is not None:
+            self.end_capture()
+        if ids is None:
+            ids = chip["ids"] if chip else (r["ids"] if r["range"] else r["ids"][:1])
+        is_range = bool(r and r["range"])
+        pop = Gtk.Popover(relative_to=button, position=Gtk.PositionType.BOTTOM)
+        pop.get_style_context().add_class("ask")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.add(label("Hold the modifiers and press a number key" if is_range
+                      else "Press the new shortcut"))
+        keys = label("…", "captured")
+        box.add(keys)
+        hint = label("Esc cancels" + ("" if on_key else " · Backspace removes it"), "note",
+                     wrap=True, max_width_chars=40)
+        box.add(hint)
+        pop.add(box)
+        self.capture = {"popover": pop, "row": r, "ids": list(ids), "range": is_range,
+                        "on_key": on_key, "keys": keys, "hint": hint, "button": button}
+        pop.connect("key-press-event", self.on_capture_key)
+        pop.connect("closed", lambda p: self.end_capture(p))
+        box.show_all()
+        pop.popup()
+        # Klavyeyi bu pencereye al: GTK Wayland'de niri'den kısayolları bırakmasını ister
+        # (keyboard-shortcuts-inhibit), Super+… tuşları niri'ye değil buraya gelir.
+        seat = Gdk.Display.get_default().get_default_seat()
+        status = seat.grab(self.get_window(), Gdk.SeatCapabilities.KEYBOARD, False,
+                           None, None, None, None)
+        self.capture["grabbed"] = status == Gdk.GrabStatus.SUCCESS
+
+    def end_capture(self, pop=None):
+        cap = self.capture
+        if cap is None or (pop is not None and cap["popover"] is not pop):
+            return
+        self.capture = None
+        if cap.get("grabbed"):
+            Gdk.Display.get_default().get_default_seat().ungrab()
+        popover = cap["popover"]
+        GLib.idle_add(popover.destroy)
+
+    def on_capture_key(self, _pop, event):
+        cap = self.capture
+        if cap is None:
+            return False
+        sc = load_shortcuts()
+        name = Gdk.keyval_name(event.keyval) or ""
+        mods = event_mods(event)
+        if name in MODIFIER_KEYS:
+            if MODIFIER_KEYS[name]:
+                mods.add(MODIFIER_KEYS[name])
+            shown = [sc.key_label(m) for m in sc.MOD_ORDER if m in mods]
+            cap["keys"].set_text("+".join(shown + ["…"]))
+            return True
+        if not mods and name == "Escape":
+            cap["popover"].popdown()
+            return True
+        # niri kısayolu tuşun Shift'siz (1. seviye) karşılığıyla eşler: Shift+ß değil Shift+ssharp.
+        keymap = Gdk.Keymap.get_for_display(self.get_display())
+        found, keyval, *_ = keymap.translate_keyboard_state(event.hardware_keycode, 0, event.group)
+        base = (Gdk.keyval_name(keyval) if found and keyval else None) or name
+        if not mods and base == "BackSpace" and cap["on_key"] is None:
+            changes = {i: None for i in cap["ids"]}
+            self.end_capture()
+            self.save_shortcut_changes(changes, f"{cap['row']['text']}: no shortcut")
+            return True
+        key = "+".join([m for m in sc.MOD_ORDER if m in mods] + [sc.key_spelling(base)])
+        cap["keys"].set_text(sc.key_text(key))
+        if not mods & {"Mod", "Ctrl", "Alt", "ISO_Level3_Shift"} and not BARE_KEY_RE.match(base):
+            cap["hint"].set_text("Add Super, Ctrl or Alt: on its own this key would stop "
+                                 "working in apps.")
+            return True
+        if cap["range"] and not (base.isdigit() and base != "0"):
+            cap["hint"].set_text("Press a number key (1–9) together with the modifiers.")
+            return True
+        if cap["range"]:
+            prefix = key.split("+")[:-1]
+            changes = {i: "+".join(prefix + [cap["row"]["defaults"][i].split("+")[-1]])
+                       for i in cap["ids"]}
+        else:
+            changes = {i: key for i in cap["ids"]}
+        found = sc.conflicts(self.sc_effective, list(changes), list(changes.values()))
+        builtin = [text for i, text in found if i is None]
+        if builtin:
+            cap["hint"].set_text(f"Built into niri ({builtin[0]}). Try another one.")
+            return True
+        button = cap["button"]
+        self.end_capture()
+        replaced = {i: None for i, _ in found}
+        if cap["on_key"] is not None:
+            done = lambda: cap["on_key"](key, replaced)        # noqa: E731
+        else:
+            what = cap["row"]["text"]
+            shown = sc.key_text(key.rsplit("+", 1)[0] + "+#") if cap["range"] else sc.key_text(key)
+            done = lambda: self.save_shortcut_changes(          # noqa: E731
+                {**replaced, **changes}, f"{what}: {shown}")
+        if found:
+            names = "\n".join(f"• {text}" for text in dict.fromkeys(t for _, t in found))
+            self.ask(button, f"{sc.key_text(key)} is already used by:\n{names}\n\n"
+                     "Replace it? That one will have no shortcut.", "Replace", done)
+        else:
+            done()
+        return True
+
+    def ask(self, widget, text, yes, on_yes):
+        """Küçük soru kutusu: metin, Cancel ve yes düğmesi."""
+        pop = Gtk.Popover(relative_to=widget, position=Gtk.PositionType.BOTTOM)
+        pop.get_style_context().add_class("ask")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        box.add(label(text, wrap=True, max_width_chars=44))
+        buttons = Gtk.Box(spacing=8, halign=Gtk.Align.END)
+        cancel = Gtk.Button(label="Cancel")
+        ok = Gtk.Button(label=yes)
+        ok.get_style_context().add_class("selected")
+        buttons.add(cancel)
+        buttons.add(ok)
+        box.add(buttons)
+        pop.add(box)
+
+        def answer(_b, chosen):
+            pop.popdown()
+            if chosen:
+                GLib.idle_add(lambda: on_yes() and False)
+        cancel.connect("clicked", answer, False)
+        ok.connect("clicked", answer, True)
+        pop.connect("closed", lambda p: GLib.idle_add(p.destroy))
+        box.show_all()
+        pop.popup()
+        ok.grab_focus()
+        return pop
+
+    # Kaydetme
+
+    def save_shortcuts(self, ov, message=None):
+        sc = load_shortcuts()
+        try:
+            sc.save_overrides(ov, self.sc_base)
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            self.status(f"Could not save: {getattr(e, 'strerror', None) or e}", error=True)
+            return False
+        self.refresh_shortcuts(force=True)
+        if message:
+            self.status(message)
+        return True
+
+    def save_shortcut_changes(self, changes, message=None):
+        return self.save_shortcuts(load_shortcuts().change(self.sc_ov, changes), message)
+
+    def reset_row(self, button, r):
+        sc = load_shortcuts()
+        changes = dict(r["defaults"])
+        found = sc.conflicts(self.sc_effective, list(changes), list(changes.values()))
+        message = f"{r['text']}: {self.default_keys(r, r['ids'])}"
+        if not found:
+            self.save_shortcut_changes(changes, message)
+            return
+        names = "\n".join(f"• {text}" for text in dict.fromkeys(t for _, t in found))
+        self.ask(button, f"{self.default_keys(r, r['ids'])} is now used by:\n{names}\n\n"
+                 "Replace it? That one will have no shortcut.", "Replace",
+                 lambda: self.save_shortcut_changes(
+                     {**{i: None for i, _ in found}, **changes}, message))
+
+    def on_reset_all(self, button):
+        self.ask(button, "Put every changed key back to its default? Your own shortcuts stay.",
+                 "Reset all", lambda: self.save_shortcuts(
+                     {"moved": {}, "custom": self.sc_ov["custom"]}, "Shortcuts: defaults"))
+
+    def delete_custom(self, index):
+        custom = [c for i, c in enumerate(self.sc_ov["custom"]) if i != index]
+        self.save_shortcuts({"moved": self.sc_ov["moved"], "custom": custom}, "Shortcut deleted")
+
+    # Kendi kısayolların: ekleme / düzenleme formu
+
+    def shortcut_form(self):
+        form = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        form.get_style_context().add_class("form")
+        self.form_title = label("New shortcut", "heading")
+        form.add(self.form_title)
+        grid = Gtk.Grid(column_spacing=12, row_spacing=10)
+        self.form_name = Gtk.Entry(placeholder_text="e.g. Browser", hexpand=True)
+        self.form_command = Gtk.Entry(placeholder_text="A command, e.g. firefox --private-window",
+                                      hexpand=True)
+        self.form_keys = Gtk.Button()
+        self.form_keys.get_style_context().add_class("keys")
+        self.form_keys.set_halign(Gtk.Align.START)
+        self.form_keys.connect("clicked", lambda b: self.start_capture(
+            b, None, None, on_key=self.form_got_key, ids=[self.form["id"]]))
+        grid.attach(label("Name"), 0, 0, 1, 1)
+        grid.attach(self.form_name, 1, 0, 2, 1)
+        grid.attach(label("Command"), 0, 1, 1, 1)
+        grid.attach(self.form_command, 1, 1, 1, 1)
+        grid.attach(AppPicker(self.form_app), 2, 1, 1, 1)
+        grid.attach(label("Shortcut"), 0, 2, 1, 1)
+        grid.attach(self.form_keys, 1, 2, 2, 1)
+        form.add(grid)
+        self.form_error = label("", "form-error", wrap=True, max_width_chars=60)
+        self.form_error.set_no_show_all(True)
+        form.add(self.form_error)
+        buttons = Gtk.Box(spacing=8, halign=Gtk.Align.END)
+        cancel = Gtk.Button(label="Cancel")
+        cancel.connect("clicked", lambda _b: self.close_form())
+        save = Gtk.Button(label="Save")
+        save.get_style_context().add_class("selected")
+        save.connect("clicked", lambda _b: self.save_form())
+        buttons.add(cancel)
+        buttons.add(save)
+        form.add(buttons)
+        form.set_no_show_all(True)
+        self.sc_form, self.form = form, None
+        return form
+
+    def open_form(self, r):
+        """r None: yeni kısayol; değilse o kendi kısayolunu düzenle."""
+        sc = load_shortcuts()
+        if r is None:
+            index, key, name, command = None, None, "", ""
+        else:
+            index, command, name = r["custom"], r["command"], r["text"]
+            key = self.sc_ov["custom"][index]["key"]
+        self.form = {"index": index, "key": key, "replace": {}, "auto_name": None,
+                     "id": sc.custom_id(index) if index is not None else "custom:new"}
+        self.form_title.set_text("New shortcut" if r is None else "Edit shortcut")
+        self.form_name.set_text(name)
+        self.form_command.set_text(command)
+        self.form_error.hide()
+        self.show_form_key()
+        self.sc_form.set_no_show_all(False)
+        self.sc_form.show_all()
+        self.form_error.hide()
+        self.sc_search.set_text("")
+        (self.form_command if r is None else self.form_name).grab_focus()
+        self.sc_form.get_parent().get_parent().get_vadjustment().set_value(0)
+
+    def close_form(self):
+        self.form = None
+        self.sc_form.hide()
+        self.sc_form.set_no_show_all(True)
+
+    def show_form_key(self):
+        sc = load_shortcuts()
+        child = self.form_keys.get_child()
+        if child is not None:
+            child.destroy()
+        key = self.form["key"]
+        self.form_keys.add(self.key_caps(sc.key_parts(key)) if key
+                           else label("Press to set", "unset"))
+        self.form_keys.show_all()
+
+    def form_app(self, app):
+        if self.form is None:
+            return
+        name = self.form_name.get_text().strip()
+        if not name or name == self.form["auto_name"]:
+            self.form_name.set_text(app.get_display_name())
+            self.form["auto_name"] = app.get_display_name()
+        self.form_command.set_text(launch_command(app))
+
+    def form_got_key(self, key, replaced):
+        if self.form is None:
+            return
+        self.form["key"], self.form["replace"] = key, replaced
+        self.show_form_key()
+
+    def save_form(self):
+        sc = load_shortcuts()
+        name = " ".join(self.form_name.get_text().split())
+        command = " ".join(self.form_command.get_text().splitlines()).strip()
+        error = ("Enter a command or choose an app." if not command else
+                 "Click “Press to set” and press the keys." if not self.form["key"] else None)
+        if error:
+            self.form_error.set_text(error)
+            self.form_error.show()
+            return
+        entry = {"key": self.form["key"], "name": name or command.split()[0], "command": command}
+        ov = sc.change(self.sc_ov, self.form["replace"])
+        if self.form["index"] is None:
+            ov["custom"].append(entry)
+        else:
+            ov["custom"][self.form["index"]] = entry
+        if self.save_shortcuts(ov, f"{entry['name']}: {sc.key_text(entry['key'])}"):
+            self.close_form()
 
     def raise_to_front(self):
         """Pencere zaten açıkken yeniden çağrılınca: niri'den bu pencereye odaklanmasını iste."""

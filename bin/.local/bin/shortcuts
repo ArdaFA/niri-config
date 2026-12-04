@@ -3,9 +3,11 @@
 
   shortcuts            open the window (Alt+Space → "Shortcuts")
   shortcuts list       print the same list in the terminal
+  shortcuts reset      undo every change made in Settings → Shortcuts (keeps a .bak copy)
   shortcuts selftest   check the binds.kdl reader (check.sh)
 
 The list is read from niri's binds.kdl (and binds in local.kdl), so it is always up to date.
+Keys changed in Settings → Shortcuts (Super+S) are shown as changed there.
 """
 # Not: Ekranda görünen metinler İngilizce; yorumlar Türkçe.
 #
@@ -14,12 +16,26 @@ The list is read from niri's binds.kdl (and binds in local.kdl), so it is always
 # eylemleri) → COMMANDS (başlatılan komutlar) → eylemin adından üretilen metin. Aynı işi yapan
 # kısayollar tek satırda birleşir (Super+Left / Super+H), Super+1…9 gibi rakamlar da tek satır.
 # niri'nin Super+? listesi yalnızca başlık verilmiş kısayolları gösterir; burada hepsi var.
+#
+# Settings → Shortcuts bu dosyayı modül olarak yükler (okuma, açıklama, değişiklikleri uygulama
+# burada; pencere ve tuş yakalama settings'te). Kullanıcının değişiklikleri repodaki binds.kdl'ye
+# yazılmaz:
+#   ~/.local/state/settings/shortcuts.json  kayıt: {"moved": {asıl tuş: yeni tuş ya da null},
+#                                           "custom": [{"key", "name", "command"}]}
+#   ~/.local/state/settings/binds.kdl       ondan üretilen niri hali; config.kdl binds.kdl'den
+#                                           sonra okur, aynı tuş sonrakinde geçerli olur
+# niri'de "kısayolu sil" yok: boşa çıkan tuş hiçbir şey yapmayan bir komuta (true) bağlanır.
 
+import ctypes
+import json
 import os
 import re
 import shlex
+import shutil
+import subprocess
 import sys
 import unicodedata
+from functools import cache
 from pathlib import Path
 
 HOME = Path.home()
@@ -27,8 +43,12 @@ NIRI_DIR = HOME / ".config" / "niri"                  # install.sh stow'u hep ~/
 REPO = Path(__file__).resolve().parents[3]            # ~/dotfiles
 STATE_HOME = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local" / "state")
 THEME_STATE = STATE_HOME / "theme"
+OVERRIDES = STATE_HOME / "settings" / "shortcuts.json"
+OVERRIDES_KDL = STATE_HOME / "settings" / "binds.kdl"
 APP_ID = "dotfiles.shortcuts"
 RANGE = "1–9"                                         # Super+1…9 gibi satırlarda
+CUSTOM = "Your shortcuts"                             # Settings'te eklenen komut kısayolları
+NOOP = 'hotkey-overlay-title=null { spawn "true"; }'  # boşa çıkan tuş
 
 
 def binds_files():
@@ -119,20 +139,208 @@ def parse(text, fixed_section=None):
             title = shlex.split(title)[0] if title.startswith('"') else title
         action, args = first_action(m.group(3))
         binds.append({"key": m.group(1), "title": title, "action": action,
-                      "args": args, "section": section})
+                      "args": args, "section": section,
+                      "props": m.group(2).strip(), "body": m.group(3).strip()})
     return binds
 
 
-def read_binds():
-    binds = []
+def base_binds():
+    """binds.kdl + local.kdl, Settings'teki değişiklikler olmadan."""
+    binds, rank = [], {}
     for path, section in binds_files():
         try:
-            binds += parse(path.read_text(encoding="utf-8"), section)
+            found = parse(path.read_text(encoding="utf-8"), section)
         except OSError:
-            pass
-    # Aynı tuş sonradan yeniden tanımlandıysa (local.kdl) niri sonuncuyu kullanır.
-    last = {b["key"]: b for b in binds}
-    return [b for b in binds if last[b["key"]] is b]
+            continue
+        # config.kdl local.kdl'yi binds.kdl'den önce okur: aynı tuş ikisinde de varsa niri
+        # binds.kdl'dekini kullanır; aynı dosyada iki kez varsa sonrakini.
+        for b in found:
+            rank[id(b)] = (section is None, len(binds))
+            binds.append(b)
+    best = {}
+    for b in binds:
+        k = norm_key(b["key"])
+        if k not in best or rank[id(b)] > rank[id(best[k])]:
+            best[k] = b
+    return [b for b in binds if best[norm_key(b["key"])] is b]
+
+
+def read_binds():
+    """niri'nin şu an kullandığı kısayollar: binds.kdl + Settings → Shortcuts'taki değişiklikler."""
+    return apply_overrides(base_binds(), load_overrides())
+
+
+# ── Tuş adları ────────────────────────────────────────────────────────────
+
+MOD_ORDER = ("Mod", "Ctrl", "Alt", "Shift", "ISO_Level3_Shift", "ISO_Level5_Shift")
+MOD_ALIASES = {"mod": "Mod", "super": "Mod", "win": "Mod", "ctrl": "Ctrl", "control": "Ctrl",
+               "alt": "Alt", "shift": "Shift", "iso_level3_shift": "ISO_Level3_Shift",
+               "mod5": "ISO_Level3_Shift", "iso_level5_shift": "ISO_Level5_Shift"}
+
+
+def split_key(key):
+    """'Super+shift+Q' → (['Mod', 'Shift'], 'Q'). niri oturumunda Super ile Mod aynı tuş."""
+    *mods, name = key.split("+")
+    mods = {MOD_ALIASES.get(m.lower(), m) for m in mods}
+    return [m for m in MOD_ORDER if m in mods], name
+
+
+def norm_key(key):
+    """Karşılaştırma için: değiştiricilerin sırası ve harf büyüklüğü fark etmez (niri de öyle)."""
+    mods, name = split_key(key)
+    return "+".join(mods + [name.lower()])
+
+
+# ── Settings → Shortcuts'taki değişiklikler ───────────────────────────────
+
+def load_overrides(path=None):
+    try:
+        data = json.loads((path or OVERRIDES).read_text())
+    except (OSError, ValueError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    moved = data.get("moved")
+    moved = {norm_key(k): (v if isinstance(v, str) and v else None)
+             for k, v in moved.items() if isinstance(k, str) and k} \
+        if isinstance(moved, dict) else {}
+    custom = []
+    for c in data.get("custom") if isinstance(data.get("custom"), list) else ():
+        if isinstance(c, dict) and isinstance(c.get("command"), str) and c["command"].strip():
+            key = c.get("key")
+            custom.append({"key": key if isinstance(key, str) and key else None,
+                           "name": str(c.get("name") or c["command"]).strip(),
+                           "command": c["command"].strip()})
+    return {"moved": moved, "custom": custom}
+
+
+def custom_id(i):
+    return f"custom:{i}"
+
+
+def apply_overrides(base, ov):
+    """binds.kdl'deki kısayollara Settings'teki değişiklikleri uygular, niri'nin yaptığı gibi.
+
+    Her kısayolun bir kimliği (id) olur: binds.kdl'dekilerin asıl tuşu (norm_key), kendi
+    kısayolların custom:N. "default" binds.kdl'deki tuş. Tuşu kalmayanların (kaldırılmış ya da
+    başka bir kısayola verilmiş) key'i None: Settings onları "Not set" diye gösterir.
+    Aynı tuş birden çok yerdeyse sonraki geçerli: binds.kdl < değiştirilenler < kendi kısayolların
+    (render_overrides dosyaya bu sırayla yazar)."""
+    moved = ov.get("moved", {})
+    out = []
+    for b in base:
+        bid = norm_key(b["key"])
+        out.append(dict(b, id=bid, default=b["key"], custom=None,
+                        key=moved[bid] if bid in moved else b["key"]))
+    for i, c in enumerate(ov.get("custom", [])):
+        out.append({"key": c["key"], "title": c["name"], "action": "spawn-sh",
+                    "args": [c["command"]], "section": CUSTOM, "props": "", "body": "",
+                    "id": custom_id(i), "default": None, "custom": i})
+    owner = {}
+    for tier in (0, 1, 2):
+        for e in out:
+            t = 2 if e["custom"] is not None else 1 if e["id"] in moved else 0
+            if t == tier and e["key"]:
+                owner[norm_key(e["key"])] = e["id"]
+    for e in out:
+        if e["key"] and owner.get(norm_key(e["key"])) != e["id"]:
+            e["key"] = None
+    return out
+
+
+def kdl_string(text):
+    """Tek satırlık KDL metni: yalnızca " ve \\ kaçırılır (denetim karakterleri atılır)."""
+    text = "".join(c for c in text if c.isprintable())
+    return json.dumps(text, ensure_ascii=False)
+
+
+def render_overrides(base, ov):
+    """~/.local/state/settings/binds.kdl'nin içeriği."""
+    moved = ov.get("moved", {})
+    effective = apply_overrides(base, ov)
+    claimed = {norm_key(e["key"]) for e in effective
+               if e["key"] and (e["id"] in moved or e["custom"] is not None)}
+    lines = ["// Settings → Shortcuts'un ürettiği dosya; elle düzenleme, her değişiklikte baştan yazılır.",
+             "// Kayıt: aynı klasördeki shortcuts.json. config.kdl bunu binds.kdl'den sonra okur:",
+             "// buradaki bir tuş binds.kdl'deki aynı tuşun yerine geçer.",
+             "", "binds {"]
+    freed = [b for b in base if norm_key(b["key"]) in moved and norm_key(b["key"]) not in claimed]
+    if freed:
+        lines.append("    // Boşa çıkan tuşlar: hiçbir şey yapmaz (niri'de kısayol silmek yok)")
+        lines += [f"    {b['key']} {NOOP}" for b in freed]
+    changed = [e for e in effective if e["id"] in moved and e["key"]]
+    if changed:
+        lines.append("    // Tuşu değiştirilenler (binds.kdl'deki eylem aynen)")
+        for e in changed:
+            text = describe(e["action"], e["args"], e["title"])[0]
+            lines.append(f"    // {text}: {key_text(e['default'])} → {key_text(e['key'])}")
+            props = f"{e['props']} " if e["props"] else ""
+            lines.append(f"    {e['key']} {props}{{ {e['body']} }}")
+    custom = [e for e in effective if e["custom"] is not None and e["key"]]
+    if custom:
+        lines.append("    // Kendi kısayolların")
+        for e in custom:
+            lines.append(f"    {e['key']} hotkey-overlay-title={kdl_string(e['title'])} "
+                         f"{{ spawn-sh {kdl_string(e['args'][0])}; }}")
+    lines += ["}", ""]
+    return "\n".join(lines)
+
+
+def change(ov, changes):
+    """changes: {id: yeni tuş ya da None} → yeni kayıt (ov değişmez). Asıl tuşuna dönen
+    kısayolun kaydı silinir."""
+    moved = dict(ov.get("moved", {}))
+    custom = [dict(c) for c in ov.get("custom", [])]
+    for kid, key in changes.items():
+        if kid.startswith("custom:"):
+            custom[int(kid.split(":", 1)[1])]["key"] = key
+        elif key is not None and norm_key(key) == kid:
+            moved.pop(kid, None)
+        else:
+            moved[kid] = key
+    return {"moved": moved, "custom": custom}
+
+
+def dump_overrides(ov):
+    return json.dumps({"moved": dict(sorted(ov.get("moved", {}).items())),
+                       "custom": ov.get("custom", [])}, indent=2, ensure_ascii=False) + "\n"
+
+
+ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def save_overrides(ov, base=None):
+    """Kaydı (shortcuts.json) ve niri dosyasını (binds.kdl) yazar. niri dosyayı geçersiz bulursa
+    hiçbirini yazmaz, ValueError(niri'nin mesajı) atar."""
+    text = render_overrides(base_binds() if base is None else base, ov)
+    OVERRIDES_KDL.parent.mkdir(parents=True, exist_ok=True)
+    tmp = OVERRIDES_KDL.with_name(f".{OVERRIDES_KDL.name}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    if shutil.which("niri"):
+        out = subprocess.run(["niri", "validate", "-c", str(tmp)], capture_output=True,
+                             text=True, timeout=10)
+        if out.returncode != 0:
+            tmp.unlink(missing_ok=True)
+            lines = [ANSI_RE.sub("", l).strip() for l in out.stderr.splitlines()]
+            raise ValueError(next((l for l in reversed(lines) if l and not l.startswith(("│", "╰", "·"))),
+                                  "niri rejected the file"))
+    jtmp = OVERRIDES.with_name(f".{OVERRIDES.name}.tmp")
+    jtmp.write_text(dump_overrides(ov), encoding="utf-8")
+    jtmp.replace(OVERRIDES)
+    try:
+        same = OVERRIDES_KDL.read_text(encoding="utf-8") == text
+    except OSError:
+        same = False
+    if same:
+        tmp.unlink()                                # niri boşuna yeniden yüklemesin
+    else:
+        tmp.replace(OVERRIDES_KDL)
+
+
+def reset_overrides():
+    if OVERRIDES.exists():
+        shutil.copyfile(OVERRIDES, OVERRIDES.with_name(OVERRIDES.name + ".bak"))
+    save_overrides({"moved": {}, "custom": []})
 
 
 # ── Açıklamalar ───────────────────────────────────────────────────────────
@@ -255,13 +463,57 @@ KEY_NAMES = {
     "XF86MonBrightnessUp": "Brightness up key", "XF86MonBrightnessDown": "Brightness down key",
     "XF86AudioPlay": "Play key", "XF86AudioPause": "Pause key",
     "XF86AudioNext": "Next key", "XF86AudioPrev": "Previous key",
+    "ISO_Level3_Shift": "AltGr", "BackSpace": "Backspace", "Delete": "Del", "Insert": "Ins",
+    "dead_circumflex": "^", "dead_acute": "´", "dead_grave": "`",
     "#": RANGE,
 }
+# Yakalanan tuşun xkb adı → binds.kdl'deki yazımı ("comma" → "Comma", "page_down" → "Page_Down").
+SPELLING = {k.lower(): k for k in KEY_NAMES if k not in ("Mod", "Super", "#")}
+SPELLING.update(next="Page_Down", prior="Page_Up")    # GDK bu iki tuşa eski adlarını verir
+
+
+@cache
+def _xkb():
+    """libxkbcommon (niri'nin kendisi de kullanır): KEY_NAMES'te olmayan tuşun karakteri için."""
+    for name in ("libxkbcommon.so.0", "libxkbcommon.so"):
+        try:
+            lib = ctypes.CDLL(name)
+        except OSError:
+            continue
+        lib.xkb_keysym_from_name.argtypes = (ctypes.c_char_p, ctypes.c_int)
+        lib.xkb_keysym_from_name.restype = ctypes.c_uint32
+        lib.xkb_keysym_to_utf32.argtypes = (ctypes.c_uint32,)
+        lib.xkb_keysym_to_utf32.restype = ctypes.c_uint32
+        return lib
+    return None
+
+
+def key_label(part):
+    """Tek tuşun ekrandaki adı: 'ssharp' → 'ß', 'numbersign' → '#', 'udiaeresis' → 'Ü'."""
+    if part in KEY_NAMES:
+        return KEY_NAMES[part]
+    if len(part) == 1:
+        return part.upper()
+    lib = _xkb()
+    if lib is not None and not part.startswith(("F", "XF86")):
+        sym = lib.xkb_keysym_from_name(part.encode(), 0) or \
+            lib.xkb_keysym_from_name(part.encode(), 1)        # 1 = büyük/küçük harf fark etmez
+        char = chr(lib.xkb_keysym_to_utf32(sym)) if sym else ""
+        if char.isprintable() and not char.isspace() and len(char) == 1:
+            return char.upper() if len(char.upper()) == 1 else char
+    return part
+
+
+def key_spelling(name):
+    """Yakalanan tuşun (Gdk/xkb adı) binds.kdl'deki yazımı: harfler büyük, bilinenler dosyadaki gibi."""
+    if len(name) == 1 and name.isalpha():
+        return name.upper()
+    return SPELLING.get(name.lower(), name)
 
 
 def key_parts(key):
     """'Mod+Shift+ssharp' → ['Super', 'Shift', 'ß']"""
-    return [KEY_NAMES.get(p, p) for p in key.split("+")]
+    return [key_label(p) for p in key.split("+")]
 
 
 def key_text(key):
@@ -274,38 +526,69 @@ def fold(text):
     return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
 
 
-def build(binds):
-    """→ [(bölüm, [satır])]; satır: {keys, text, search, fallback}. Dosyadaki sıra korunur."""
+def build(binds, keep_empty=False):
+    """→ [(bölüm, [satır])]. Dosyadaki sıra korunur. Satır:
+    keys      [['Super', 'Q'], …] ekranda
+    chips     [{key, parts, ids, changed}]: tuş başına; Super+1…9 tek chip, ids dokuzu birden
+    ids       satırdaki bütün kısayolların kimlikleri (apply_overrides); niri'nin kendi
+              kısayollarında boş
+    defaults  {id: binds.kdl'deki tuş}; custom: kendi kısayolunsa sırası, değilse None
+    range     Super+1…9 gibi satır mı; changed: tuşlardan biri değiştirilmiş mi
+    keep_empty: tuşu kalmamış satırlar da gelsin (Settings "Not set" gösterir)."""
     groups, order = {}, []
     for b in binds:
         key, args = b["key"], list(b["args"])
-        parts = key.split("+")
+        kid = b.get("id") or norm_key(key)
+        default = b.get("default", key)
         # Super+1…9 → focus-workspace N: rakam tuşu eylemin argümanıysa tek satıra topla.
-        if parts[-1].isdigit() and args == [parts[-1]]:
-            key, args = "+".join(parts[:-1] + ["#"]), ["#"]
-        gid = (b["section"], b["action"], tuple(args))
+        ref = (default or key or "").split("+")
+        is_range = ref[-1].isdigit() and args == [ref[-1]]
+        if is_range:
+            args = ["#"]
+            if key and key.split("+")[-1] == ref[-1]:
+                key = "+".join(key.split("+")[:-1] + ["#"])
+        gid = (b["section"], b["action"], tuple(args), b.get("custom"))
         g = groups.get(gid)
         if g is None:
             g = groups[gid] = {"section": b["section"], "action": b["action"], "args": args,
-                               "keys": [], "title": None}
+                               "chips": {}, "title": None, "ids": [], "defaults": {},
+                               "custom": b.get("custom"), "range": is_range}
             order.append(gid)
-        if key not in g["keys"]:
-            g["keys"].append(key)
+        g["ids"].append(kid)
+        if default:
+            g["defaults"][kid] = default
+        if key:
+            chip = g["chips"].setdefault(key, {"key": key, "parts": key_parts(key), "ids": [],
+                                               "changed": False})
+            chip["ids"].append(kid)
+            chip["changed"] |= bool(default) and norm_key(b["key"]) != norm_key(default)
         if b["title"] and not g["title"]:
             g["title"] = b["title"]
 
     sections = {}
     for gid in order:
         g = groups[gid]
+        chips = list(g["chips"].values())
+        if not chips and not keep_empty:
+            continue
         text, fallback = describe(g["action"], g["args"], g["title"])
-        keys = [key_parts(k) for k in g["keys"]]
-        words = fold(" ".join([g["section"], text] + ["+".join(k) for k in keys] + g["keys"]))
+        keys = [c["parts"] for c in chips]
+        words = fold(" ".join([g["section"], text] + ["+".join(k) for k in keys]
+                              + [c["key"] for c in chips]
+                              + (g["args"] if g["custom"] is not None else [])))
         extra = " ".join(v for k, v in SYNONYMS.items() if k in words)
+        with_key = {i for c in chips for i in c["ids"]}
+        changed = g["custom"] is None and (any(c["changed"] for c in chips)
+                                           or any(i not in with_key for i in g["ids"]))
         sections.setdefault(g["section"], []).append(
-            {"keys": keys, "text": text, "search": f"{words} {extra}", "fallback": fallback})
+            {"keys": keys, "text": text, "search": f"{words} {extra}", "fallback": fallback,
+             "chips": chips, "ids": g["ids"], "defaults": g["defaults"], "custom": g["custom"],
+             "range": g["range"], "changed": changed,
+             "command": g["args"][0] if g["custom"] is not None else None})
 
     built_in = [{"keys": [k.split("+") if "+" in k and " " not in k else [k] for k in ks],
-                 "text": text, "fallback": False,
+                 "text": text, "fallback": False, "chips": [], "ids": [], "defaults": {},
+                 "custom": None, "range": False, "changed": False, "command": None,
                  "search": fold(f"{BUILT_IN} {text} {' '.join(ks)}")} for ks, text in BUILT_IN_ROWS]
     for row in built_in:
         row["search"] += " " + " ".join(v for k, v in SYNONYMS.items() if k in row["search"])
@@ -318,6 +601,21 @@ def build(binds):
 
 def matches(row, query):
     return all(w in row["search"] for w in fold(query).split())
+
+
+# niri'nin binds dışında kendi tuttuğu tuşlar (recent-windows): bunlara kısayol verilmez.
+RESERVED = {"Alt+Tab": BUILT_IN_ROWS[0][1], "Alt+Shift+Tab": BUILT_IN_ROWS[0][1],
+            "Alt+grave": BUILT_IN_ROWS[1][1], "Alt+Shift+grave": BUILT_IN_ROWS[1][1]}
+RESERVED = {norm_key(k): v for k, v in RESERVED.items()}
+
+
+def conflicts(effective, ids, keys):
+    """Yeni tuşları (keys) ids dışında kim kullanıyor? → [(id, açıklama)]; id None: niri'nin
+    kendi tuşu (değiştirilemez)."""
+    wanted = {norm_key(k) for k in keys if k}
+    found = [(e["id"], describe(e["action"], e["args"], e["title"])[0]) for e in effective
+             if e["key"] and e["id"] not in ids and norm_key(e["key"]) in wanted]
+    return found + [(None, RESERVED[k]) for k in sorted(wanted) if k in RESERVED]
 
 
 # ── Terminal ──────────────────────────────────────────────────────────────
@@ -407,7 +705,9 @@ def gui():
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_top=20,
                           margin_start=26, margin_end=26)
             box.add(label("Shortcuts", "title"))
-            box.add(label("Super is the Windows key. Type to search, Esc closes.", "hint"))
+            box.add(label("Super is the Windows key. Type to search, Esc closes. "
+                          "To change a shortcut: Settings (Super+S) → Shortcuts.", "hint",
+                          wrap=True))
             self.search = Gtk.SearchEntry(placeholder_text="e.g. workspace, screenshot, monitor",
                                           margin_top=8)
             self.search.connect("search-changed", lambda *_: self.filter())
@@ -431,7 +731,7 @@ def gui():
 
         def files_stamp(self):
             stamp = []
-            for path, _ in binds_files():
+            for path in [p for p, _ in binds_files()] + [OVERRIDES]:
                 try:
                     stamp.append(path.stat().st_mtime_ns)
                 except OSError:
@@ -574,6 +874,86 @@ binds {
         "This computer"
     assert first_action(' spawn "playerctl" "next"; ') == ("spawn", ["playerctl", "next"])
 
+    # Tuş adları
+    assert norm_key("Super+shift+Q") == norm_key("Mod+Shift+q") == "Mod+Shift+q"
+    assert key_spelling("comma") == "Comma" and key_spelling("q") == "Q"
+    assert key_spelling("Next") == "Page_Down" and key_spelling("F5") == "F5"
+    assert key_parts("Mod+Shift+ssharp") == ["Super", "Shift", "ß"]
+    if _xkb() is not None:
+        assert key_label("numbersign") == "#" and key_label("udiaeresis") == "Ü", \
+            (key_label("numbersign"), key_label("udiaeresis"))
+    assert key_label("F5") == "F5" and key_label("XF86Tools") == "XF86Tools"
+
+    # Settings → Shortcuts: değişiklikleri uygulama, niri dosyası, çakışmalar
+    base = parse("""
+binds {
+    // ── Genel ──
+    Mod+Q repeat=false hotkey-overlay-title="Close window" { close-window; }
+    Mod+W { toggle-column-tabbed-display; }
+    Alt+Space repeat=false { spawn-sh "launcher"; }
+    Mod+Space repeat=false { spawn-sh "launcher"; }
+    // ── Workspace'ler ──
+    Mod+1 { focus-workspace 1; }
+    Mod+2 { focus-workspace 2; }
+}
+""")
+    empty = {"moved": {}, "custom": []}
+    assert apply_overrides(base, empty)[0]["key"] == "Mod+Q"
+    eff = apply_overrides(base, empty)
+    assert conflicts(eff, ["Mod+Q"], ["Mod+W"]) == [("Mod+w", "Toggle column tabbed display")]
+    assert conflicts(eff, ["Mod+q"], ["Alt+Tab"]) == [(None, "Switch between recent windows")]
+    # Q → W ve W'nin eski işi kaldırıldı ("Replace").
+    ov = change(empty, {"Mod+q": "Mod+W", "Mod+w": None})
+    assert ov == {"moved": {"Mod+q": "Mod+W", "Mod+w": None}, "custom": []}, ov
+    eff = {e["id"]: e for e in apply_overrides(base, ov)}
+    assert eff["Mod+q"]["key"] == "Mod+W" and eff["Mod+w"]["key"] is None
+    kdl = render_overrides(base, ov)
+    assert f"    Mod+Q {NOOP}\n" in kdl, kdl
+    assert '    Mod+W repeat=false hotkey-overlay-title="Close window" { close-window; }\n' in kdl, kdl
+    assert "Mod+W " + NOOP not in kdl                  # W boşa çıkmadı, Q'nun eylemine geçti
+    rows = dict(build(apply_overrides(base, ov), keep_empty=True))["General"]
+    assert rows[0]["chips"][0]["key"] == "Mod+W" and rows[0]["changed"], rows[0]
+    assert rows[1]["chips"] == [] and rows[1]["changed"] and rows[1]["ids"] == ["Mod+w"], rows[1]
+    assert len(rows[2]["chips"]) == 2 and not rows[2]["changed"]
+    assert len(dict(build(apply_overrides(base, ov)))["General"]) == 2   # boş satır gizli
+    # Asıl tuşuna dönen kısayolun kaydı silinir.
+    assert change(ov, {"Mod+q": "Mod+q", "Mod+w": "Mod+W"}) == empty
+    # Super+1…9 → Alt+1…9 tek chip; kendi kısayolun, tırnaklı ad.
+    ov = change(empty, {"Mod+1": "Alt+1", "Mod+2": "Alt+2"})
+    ov["custom"].append({"key": "Mod+B", "name": 'Brave "web"', "command": "gtk-launch brave"})
+    ov["custom"].append({"key": None, "name": "Off", "command": "true"})
+    eff = apply_overrides(base, ov)
+    sections = dict(build(eff, keep_empty=True))
+    ws = sections["Workspaces"][0]
+    assert [c["key"] for c in ws["chips"]] == ["Alt+#"] and ws["chips"][0]["ids"] == ["Mod+1", "Mod+2"]
+    assert ws["range"] and ws["changed"] and ws["defaults"]["Mod+1"] == "Mod+1"
+    mine = sections[CUSTOM]
+    assert mine[0]["text"] == 'Brave "web"' and mine[0]["custom"] == 0 and not mine[0]["changed"]
+    assert mine[0]["command"] == "gtk-launch brave" and mine[1]["chips"] == []
+    assert matches(mine[0], "gtk-launch")
+    kdl = render_overrides(base, ov)
+    assert '    Mod+B hotkey-overlay-title="Brave \\"web\\"" { spawn-sh "gtk-launch brave"; }\n' in kdl, kdl
+    assert "Off" not in kdl and "Alt+1 { focus-workspace 1; }" in kdl, kdl
+    assert conflicts(eff, ["custom:1"], ["Super+b"]) == [("custom:0", 'Brave "web"')]
+    # Kendi kısayolun binds.kdl'deki bir tuşu alırsa o kısayolun tuşu kalmaz.
+    ov["custom"][1]["key"] = "Mod+Space"
+    eff = {e["id"]: e for e in apply_overrides(base, ov)}
+    assert eff["Mod+space"]["key"] is None and eff["custom:1"]["key"] == "Mod+Space"
+    # Kayıt dosyası: bozuk değerler atılır, yazılan geri okunur.
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "shortcuts.json"
+        assert load_overrides(path) == empty
+        path.write_text(dump_overrides(ov))
+        assert load_overrides(path) == ov, load_overrides(path)
+        path.write_text('{"moved": {"Mod+X": 3, "": "Mod+Y"}, "custom": [{"name": "x"}, 5]}')
+        assert load_overrides(path) == {"moved": {"Mod+x": None}, "custom": []}
+        if shutil.which("niri"):
+            (Path(tmp) / "b.kdl").write_text(render_overrides(base, ov))
+            out = subprocess.run(["niri", "validate", "-c", str(Path(tmp) / "b.kdl")],
+                                 capture_output=True, text=True)
+            assert out.returncode == 0, out.stderr[-500:]
+
     # Gerçek binds.kdl: her kısayol satırı okunuyor, bölümler ve açıklamalar İngilizce.
     path = binds_files()[0][0]
     text = path.read_text(encoding="utf-8")
@@ -607,6 +987,12 @@ if __name__ == "__main__":
         selftest()
     elif arg == "list":
         print_list()
+    elif arg == "reset":
+        try:
+            reset_overrides()
+        except (OSError, ValueError) as e:
+            sys.exit(f"shortcuts: {e}")
+        print(f"All shortcuts are back to their defaults (backup: {OVERRIDES.name}.bak).")
     elif arg in (None, "show"):
         App, _ = gui()
         sys.exit(App().run([sys.argv[0]]))
