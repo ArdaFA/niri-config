@@ -1,0 +1,15 @@
+# Ekran görüntüsü bildirimi — yalnızca niri oturumu. Görüntüler diske kendiliğinden yazılmaz
+# (config.kdl: screenshot-path null); bu servis her birinin kopyasını RAM'de tutar ve "Save · Edit"
+# düğmeli bir bildirim gösterir. Ayrıntı: ~/.local/bin/screenshot, README → Ekran görüntüsü
+# Günlük: journalctl --user -u screenshot-watch
+
+[Unit]
+Description=Screenshot notification with Save and Edit buttons (niri session)
+PartOf=graphical-session.target
+After=graphical-session.target
+Requisite=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/screenshot watch
+Restart=on-failure
+RestartSec=1

@@ -29,7 +29,7 @@ PACKAGES="niri foot alacritty waybar fuzzel swaync mako bin autostart systemd sw
 # aynılarını `session daemon` başlatır).
 NIRI_SERVICES="niri-polkit.service theme-apply.service waybar.service swaync.service mako.service
 swayidle.service swaybg.service layout-mode.service launcher.service clipboard-history.service
-device-notify.service displays-watch.service dock.service theme-auto.timer
+device-notify.service displays-watch.service dock.service screenshot-watch.service theme-auto.timer
 night-light-auto.service night-light-auto.timer"
 
 STATE_HOME=${XDG_STATE_HOME:-$HOME/.local/state}

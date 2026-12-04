@@ -27,6 +27,8 @@
   "relative-timestamps": true,
   "notification-grouping": true,
   "image-visibility": "when-available",
+  "notification-body-image-height": 150,
+  "notification-body-image-width": 300,
   "notification-2fa-action": true,
   "notification-inline-replies": false,
   "keyboard-shortcuts": true,
@@ -39,6 +41,11 @@
     "osd": {
       "app-name": "^osd$",
       "state": "transient"
+    },
+    "niri-screenshot": {
+      "app-name": "^niri$",
+      "summary": "^Screenshot captured$",
+      "state": "ignored"
     }
   },
 

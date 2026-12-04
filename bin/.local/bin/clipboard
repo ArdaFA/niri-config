@@ -1,20 +1,25 @@
 #!/usr/bin/env python3
 # clipboard — pano geçmişi. Super+Ctrl+V geçmişi arama penceresinde (launcher) açar.
 #
-#   clipboard store      yeni kopyalanan metni kaydeder; wl-paste --watch çağırır
-#                        (clipboard-history.service), metin stdin'den gelir
+#   clipboard store      yeni kopyalananı kaydeder; wl-paste --watch çağırır
+#                        (clipboard-history.service). Türü kendisi seçer: düz metin varsa metin,
+#                        yoksa resim (ekran görüntüleri, tarayıcıda "Copy image"), yoksa diğer metin
 #   clipboard list       kayıtları JSON olarak yazar (en yenisi önce)
-#   clipboard clear      geçmişi siler
+#   clipboard clear      geçmişi siler (resimler dahil)
 #   clipboard selftest   arayüzsüz testler (check.sh)
 #
-# Yalnızca metin. En fazla 50 kayıt, her biri en fazla 64 KB.
+# En fazla 50 kayıt. Metin en fazla 64 KB; resimlerden en fazla 10 tane, hepsi birlikte en fazla
+# 30 MB (eskiler düşer). Resimler images/ altında, yanlarında launcher'ın gösterdiği küçük bir
+# önizleme (.thumb.png).
 # Gizlilik: geçmiş $XDG_RUNTIME_DIR'da, yani RAM'de durur; diske yazılmaz, oturum kapanınca ya da
 # bilgisayar yeniden başlayınca silinir. Parola yöneticilerinin (KeePassXC, KDE Wallet…) "gizli"
 # diye işaretlediği kopyalamalar (SECRET_HINT türü) hiç kaydedilmez.
 
 import fcntl
+import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -24,7 +29,28 @@ RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
 HISTORY = Path(os.environ.get("CLIPBOARD_HISTORY") or RUNTIME / "clipboard/history.json")
 MAX_ITEMS = 50
 MAX_BYTES = 64 * 1024          # wl-copy'ye argüman olarak verilebilecek boyutun güvenli yarısı
+MAX_IMAGES = 10
+IMAGE_BUDGET = 30 * 1024 * 1024
+THUMB = (256, 144)             # önizlemenin en büyük boyu (launcher bunu küçültür)
 SECRET_HINT = "x-kde-passwordmanagerhint"
+# Tercih sırasıyla; uzantı dosya adında, tür kayıtta ("mime") durur.
+IMAGE_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp",
+               "image/gif": ".gif", "image/bmp": ".bmp"}
+IMAGE_NAME = re.compile(r"[0-9a-f]{20}\.(png|jpg|webp|gif|bmp)")
+PLAIN_TEXT = ("utf8_string", "string", "text", "compound_text")   # X11 (Xwayland) adları
+
+
+def images_dir(path=HISTORY):
+    return path.parent / "images"
+
+
+def valid(h):
+    if not isinstance(h, dict) or not isinstance(h.get("time", 0), (int, float)):
+        return False
+    if "text" in h:
+        return isinstance(h["text"], str)
+    return (isinstance(h.get("image"), str) and bool(IMAGE_NAME.fullmatch(h["image"]))
+            and h.get("mime") in IMAGE_TYPES and isinstance(h.get("bytes"), int))
 
 
 def read(path=HISTORY):
@@ -32,8 +58,7 @@ def read(path=HISTORY):
         data = json.loads(path.read_text())
     except (OSError, ValueError):
         return []
-    return [h for h in data if isinstance(h, dict) and isinstance(h.get("text"), str)] \
-        if isinstance(data, list) else []
+    return [h for h in data if valid(h)] if isinstance(data, list) else []
 
 
 def write(items, path=HISTORY):
@@ -43,42 +68,181 @@ def write(items, path=HISTORY):
     with os.fdopen(fd, "w") as f:
         json.dump(items, f)
     os.replace(tmp, path)
+    collect(items, path)
+
+
+def collect(items, path=HISTORY):
+    """Listede artık olmayan resimleri (ve önizlemelerini) siler."""
+    keep = {h["image"].split(".")[0] for h in items if "image" in h}
+    try:
+        files = list(images_dir(path).iterdir())
+    except OSError:
+        return
+    for f in files:
+        if f.name.split(".")[0] not in keep:
+            try:
+                f.unlink()
+            except OSError:
+                pass
+
+
+def trim(items):
+    """En fazla MAX_ITEMS kayıt; resimlerden en yeni MAX_IMAGES tanesi, IMAGE_BUDGET'i aşmadan."""
+    kept, count, total = [], 0, 0
+    for h in items:
+        if "image" in h:
+            if count >= MAX_IMAGES or total + h["bytes"] > IMAGE_BUDGET:
+                continue
+            count += 1
+            total += h["bytes"]
+        kept.append(h)
+    return kept[:MAX_ITEMS]
 
 
 def add(items, text, now):
     """Yeni metni başa ekler; aynısı varsa yukarı taşır. (yeni liste, eklendi mi)"""
     if not text.strip() or len(text.encode()) > MAX_BYTES:
         return items, False
-    items = [h for h in items if h["text"] != text]
+    items = [h for h in items if h.get("text") != text]
     items.insert(0, {"text": text, "time": int(now)})
-    return items[:MAX_ITEMS], True
+    return trim(items), True
+
+
+def add_image(items, entry, now):
+    """Resim kaydını başa ekler; aynı resim varsa yukarı taşır. (yeni liste, eklendi mi)"""
+    if entry["bytes"] > IMAGE_BUDGET:
+        return items, False
+    items = [h for h in items if h.get("image") != entry["image"]]
+    items.insert(0, dict(entry, time=int(now)))
+    return trim(items), True
 
 
 def is_secret(types):
     return any(t.strip().lower().startswith(SECRET_HINT) for t in types)
 
 
+def choose(types):
+    """Sunulan türlerden kaydedileceği: ("text", None), ("image", tür) ya da None."""
+    low = [t.strip().lower() for t in types]
+    if is_secret(low):
+        return None
+    if any(t.startswith("text/plain") or t in PLAIN_TEXT for t in low):
+        return ("text", None)
+    for mime in IMAGE_TYPES:                    # tarayıcı "Copy image": text/html + image/png
+        if mime in low:
+            return ("image", mime)
+    if any(t.startswith("text/") for t in low):
+        return ("text", None)
+    return None
+
+
+def paste(mime, limit):
+    """Panoyu `mime` türünde okur; limit'ten büyükse None."""
+    try:
+        proc = subprocess.Popen(["wl-paste", "--no-newline", "--type", mime],
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except OSError:
+        return None
+    data = proc.stdout.read(limit + 1)
+    if len(data) > limit:
+        proc.kill()
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+    return data if len(data) <= limit else None
+
+
+def thumbnail(data, dest):
+    """Önizleme yazar; (genişlik, yükseklik) ya da okunamazsa (None, None)."""
+    try:                                         # önizleme isteğe bağlı: hata olursa yok
+        import gi
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import GdkPixbuf
+        loader = GdkPixbuf.PixbufLoader()
+        loader.write(data)
+        loader.close()
+        pix = loader.get_pixbuf()
+        w, h = pix.get_width(), pix.get_height()
+        scale = min(THUMB[0] / w, THUMB[1] / h, 1)
+        small = pix.scale_simple(max(1, round(w * scale)), max(1, round(h * scale)),
+                                 GdkPixbuf.InterpType.BILINEAR)
+        small.savev(str(dest), "png", [], [])
+        os.chmod(dest, 0o600)
+        return w, h
+    except Exception:                            # noqa: BLE001 — GLib.Error, ImportError, OSError…
+        return None, None
+
+
+def store_image(mime, data, now, path=HISTORY):
+    folder = images_dir(path)
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    digest = hashlib.sha256(data).hexdigest()[:20]
+    name = digest + IMAGE_TYPES[mime]
+    entry = {"image": name, "mime": mime, "bytes": len(data)}
+    old = next((h for h in read(path) if h.get("image") == name), None)
+    if old:
+        entry.update({k: old[k] for k in ("w", "h") if k in old})
+    else:
+        fd = os.open(folder / name, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        w, h = thumbnail(data, folder / f"{digest}.thumb.png")
+        if w:
+            entry.update(w=w, h=h)
+    items, changed = add_image(read(path), entry, now)
+    if changed:
+        write(items, path)
+
+
 def store():
     if os.environ.get("CLIPBOARD_STATE", "data") != "data":
         return                                   # boş/temizlenmiş/gizli
-    data = sys.stdin.buffer.read(MAX_BYTES + 1)
+    # wl-paste'in seçtiği türü bilmiyoruz: stdin'i boşalt (kaynak uygulama yazarken takılmasın),
+    # sonra istediğimiz türü ayrıca iste.
+    while sys.stdin.buffer.read(1 << 20):
+        pass
     try:
         types = subprocess.run(["wl-paste", "--list-types"], capture_output=True, text=True,
                                timeout=2).stdout.splitlines()
     except (OSError, subprocess.TimeoutExpired):
-        types = []
-    if is_secret(types):
         return
-    try:
-        text = data.decode()
-    except UnicodeDecodeError:
+    kind = choose(types)
+    if kind is None:
         return
+    if kind[0] == "image":
+        data = paste(kind[1], IMAGE_BUDGET)
+        if not data:
+            return
+        text = None
+    else:
+        data = paste("text", MAX_BYTES)
+        try:
+            text = data.decode() if data is not None else None
+        except UnicodeDecodeError:
+            return
+        if text is None:
+            return
     HISTORY.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with open(HISTORY.with_suffix(".lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)         # art arda kopyalamalar birbirini ezmesin
+        if text is None:
+            store_image(kind[1], data, time.time())
+            return
         items, changed = add(read(), text, time.time())
         if changed:
             write(items)
+
+
+def tiny_png(w, h):
+    import struct
+    import zlib
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+    rows = b"".join(b"\0" + b"\xff\x00\x00" * w for _ in range(h))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
 def selftest():
@@ -92,11 +256,35 @@ def selftest():
     many = []
     for n in range(MAX_ITEMS + 5):
         many, _ = add(many, f"item {n}", n)
+
+    def img(n, size=1000):
+        return {"image": f"{n:020x}.png", "mime": "image/png", "bytes": size}
+
+    pics = []
+    for n in range(MAX_IMAGES + 3):
+        pics, _ = add_image(pics, img(n), n)
+    pics, _ = add(pics, "text", 99)
+    pics, okdup = add_image(pics, img(MAX_IMAGES), 100)  # aynı resim: başa
+    big, _ = add_image([], img(1, IMAGE_BUDGET - 10), 1)
+    big, _ = add_image(big, img(2, 20), 2)               # bütçe: eski büyük resim düşer
+    _, okhuge = add_image([], img(3, IMAGE_BUDGET + 1), 3)
     with tempfile.TemporaryDirectory() as d:
         path = Path(d) / "sub/history.json"
         write(items, path)
         back = read(path)
         mode = oct(path.stat().st_mode & 0o777)
+        # Resim deposu: önizleme, tekrar kopyalama, silinenlerin temizlenmesi
+        png = tiny_png(2, 1)
+        store_image("image/png", png, 5, path)
+        store_image("image/png", png, 6, path)
+        stored = read(path)
+        files = sorted(f.name for f in images_dir(path).iterdir())
+        write([h for h in stored if "text" in h], path)
+        left = sorted(f.name for f in images_dir(path).iterdir())
+        path.write_text(json.dumps([{"image": "../../etc/passwd", "mime": "image/png",
+                                     "bytes": 1}, {"text": "ok", "time": 1}]))
+        sneaky = read(path)
+    digest = hashlib.sha256(png).hexdigest()[:20]
     cases = [
         ("add", (ok1, ok2, ok3), (True, True, True)),
         ("dedupe to top", [h["text"] for h in items], ["hello", "world"]),
@@ -107,6 +295,23 @@ def selftest():
         ("private file", mode, "0o600"),
         ("secret hint", is_secret(["text/plain", "x-kde-passwordManagerHint"]), True),
         ("no secret", is_secret(["text/plain;charset=utf-8", "UTF8_STRING"]), False),
+        ("image limit", sum("image" in h for h in pics), MAX_IMAGES),
+        ("image dedupe", (okdup, pics[0].get("image"), pics[1].get("text")),
+         (True, img(MAX_IMAGES)["image"], "text")),
+        ("image budget", [h["image"] for h in big], [img(2)["image"]]),
+        ("image too big", okhuge, False),
+        ("choose text", choose(["text/html", "image/png", "text/plain;charset=utf-8"]),
+         ("text", None)),
+        ("choose X11 text", choose(["UTF8_STRING", "image/png"]), ("text", None)),
+        ("choose image", choose(["text/html", "image/jpeg", "image/png"]), ("image", "image/png")),
+        ("choose html", choose(["text/html"]), ("text", None)),
+        ("choose secret", choose(["image/png", "x-kde-passwordManagerHint"]), None),
+        ("choose nothing", choose(["application/x-foo"]), None),
+        ("image stored", [(h.get("image"), h.get("w"), h.get("h"), h["time"]) for h in stored],
+         [(digest + ".png", 2, 1, 6), (None, None, None, now + 2), (None, None, None, now + 1)]),
+        ("image files", files, [digest + ".png", digest + ".thumb.png"]),
+        ("files collected", left, []),
+        ("bad name dropped", sneaky, [{"text": "ok", "time": 1}]),
     ]
     failed = [(n, g, w) for n, g, w in cases if g != w]
     for n, g, w in failed:

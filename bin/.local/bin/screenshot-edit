@@ -3,15 +3,18 @@
 #
 #   screenshot-edit         alan seç (niri'nin ekran görüntüsü arayüzü), sonra swappy'de aç
 #   screenshot-edit last    en son ekran görüntüsünü swappy'de aç (yoksa panodaki resmi)
+#   screenshot-edit FILE    FILE'ı swappy'de aç (ekran görüntüsü bildirimindeki Edit)
 #
-# Görüntü önce her zamanki gibi ~/Pictures/Screenshots'a kaydedilir ve panoya kopyalanır.
-# swappy'de: Ctrl+S düzenlenmiş halini aynı klasöre "-edited" ekiyle kaydeder, Ctrl+C panoya
-# kopyalar; ikisinden sonra kendiliğinden kapanır (~/.config/swappy/config).
+# Görüntüler diske kendiliğinden yazılmaz (bkz. `screenshot`): alan seçilen görüntü panoya
+# kopyalanır, bir kopyası RAM'de ($XDG_RUNTIME_DIR/screenshots) durur.
+# swappy'de: Ctrl+S düzenlenmiş halini ~/Pictures/Screenshots'a "-edited" ekiyle kaydeder, Ctrl+C
+# panoya kopyalar; ikisinden sonra kendiliğinden kapanır (~/.config/swappy/config).
 # Ekrana yazılanlar İngilizce (arayüz kuralı); açıklamalar Türkçe.
 
 set -u
 
-SHOTS=$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Pictures")/Screenshots   # niri config.kdl → screenshot-path
+SHOTS=$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Pictures")/Screenshots   # kaydedilenler (screenshot save, swappy)
+CACHE=${SCREENSHOT_CACHE:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/screenshots}     # RAM'deki kopyalar (screenshot watch)
 WAIT=300    # alan seçmek için en fazla bu kadar saniye beklenir (Esc'e basılırsa da bu kadar)
 
 need_swappy() {
@@ -29,8 +32,9 @@ complete_png() {  # dosya var ve tamamen yazılmış mı: PNG'nin son 12 baytı 
 
 new() {
     need_swappy
-    mkdir -p "$SHOTS"
-    file=$SHOTS/$(date +%Y-%m-%d_%H-%M-%S).png
+    mkdir -p -m 700 "$CACHE"
+    file=$CACHE/$(date +%Y-%m-%d_%H-%M-%S).png
+    [ -e "$file" ] && file=$CACHE/$(date +%Y-%m-%d_%H-%M-%S)-$$.png
     niri msg action screenshot --path "$file" || exit 1
     # niri dosyayı seçim onaylanınca yazar; o zamana kadar bekle.
     i=0
@@ -44,8 +48,9 @@ new() {
 
 last() {
     need_swappy
+    # Önce RAM'deki son görüntü, yoksa kaydedilmişlerin en yenisi.
     # shellcheck disable=SC2012  # dosya adlarında yeni satır yok (tarih biçimi)
-    file=$(ls -t "$SHOTS"/*.png 2>/dev/null | head -n 1)
+    file=$(ls -t "$CACHE"/*.png "$SHOTS"/*.png 2>/dev/null | head -n 1)
     if [ -n "$file" ]; then
         exec swappy -f "$file"
     fi
@@ -61,5 +66,9 @@ last() {
 case ${1:-new} in
     new)   new ;;
     last)  last ;;
-    *)     echo "Usage: screenshot-edit [last]" >&2; exit 2 ;;
+    *)     if [ $# -eq 1 ] && [ -f "$1" ]; then
+               need_swappy
+               exec swappy -f "$1"
+           fi
+           echo "Usage: screenshot-edit [last | FILE]" >&2; exit 2 ;;
 esac

@@ -160,7 +160,7 @@ binds {
     // layout-mode servisi yapar; paneldeki AUTO/FREE etiketine tıklamak da aynı.
     Mod+T       hotkey-overlay-title="Layout mode: AUTO / FREE" { spawn-sh "~/.local/bin/layout-mode toggle"; }
 
-    // ── Ekran görüntüsü (~/Pictures/Screenshots + panoya kopyalanır) ─────
+    // ── Ekran görüntüsü (panoya kopyalanır; bildirimdeki Save kaydeder) ─
     Print       hotkey-overlay-title="Screenshot (select area)" { screenshot; }
     Mod+Shift+S { screenshot; }
     Ctrl+Print  { screenshot-screen; }

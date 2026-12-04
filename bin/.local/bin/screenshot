@@ -1,0 +1,403 @@
+#!/usr/bin/env python3
+# screenshot — ekran görüntüleri yalnızca panoya kopyalanır; kaydetmek bir tık.
+#
+#   screenshot watch          niri'nin olaylarını dinler (screenshot-watch.service): her ekran
+#                             görüntüsünün bir kopyasını RAM'de tutar ve "Save · Edit" düğmeli bir
+#                             bildirim gösterir (niri'nin kendi bildirimi swaync'te gizli)
+#   screenshot save [FILE]    son ekran görüntüsünü (ya da FILE'ı) ~/Pictures/Screenshots'a kaydeder
+#   screenshot last           son ekran görüntüsünün yolunu yazar (yoksa çıkış kodu 1)
+#   screenshot selftest       arayüzsüz testler (check.sh)
+#
+# Neden: niri'de `screenshot-path null` (config.kdl), yani görüntüler diske kendiliğinden
+# yazılmaz. Kopyalar $XDG_RUNTIME_DIR/screenshots'ta (RAM) durur, son KEEP tanesi tutulur,
+# oturum kapanınca silinir. Bildirime tıklamak ya da Edit, görüntüyü swappy'de açar
+# (screenshot-edit); orada Ctrl+S düzenlenmiş halini kaydeder.
+# Her görüntüyü yine otomatik kaydetmek istersen ~/.config/niri/local.kdl'ye:
+#   screenshot-path "~/Pictures/Screenshots/%Y-%m-%d_%H-%M-%S.png"
+# Ekrana yazılanlar İngilizce (arayüz kuralı); açıklamalar Türkçe.
+
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+CACHE = Path(os.environ.get("SCREENSHOT_CACHE") or RUNTIME / "screenshots")
+BIN = Path(__file__).resolve().parent
+KEEP = 10                       # RAM'de tutulan son ekran görüntüsü sayısı
+NAME = "%Y-%m-%d_%H-%M-%S"      # config.kdl'deki eski screenshot-path ve swappy ile aynı biçim
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+APP = "Screenshot"
+SAVED_WAIT = 300                # "Show in folder" düğmesi bu kadar saniye çalışır
+
+
+def save_dir():
+    """~/Pictures/Screenshots (resim klasörü dile göre farklı olabilir: xdg-user-dir)."""
+    if os.environ.get("SCREENSHOT_DIR"):
+        return Path(os.environ["SCREENSHOT_DIR"])
+    pictures = ""
+    try:
+        pictures = subprocess.run(["xdg-user-dir", "PICTURES"], capture_output=True, text=True,
+                                  timeout=2).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    if not pictures or Path(pictures) == Path.home():
+        pictures = Path.home() / "Pictures"
+    return Path(pictures) / "Screenshots"
+
+
+def free_name(folder, stem, suffix):
+    """folder/stem+suffix; doluysa stem-2, stem-3…"""
+    path = folder / f"{stem}{suffix}"
+    n = 2
+    while path.exists():
+        path = folder / f"{stem}-{n}{suffix}"
+        n += 1
+    return path
+
+
+def shots(folder=None):
+    """RAM'deki ekran görüntüleri, en yenisi önce."""
+    folder = folder or CACHE
+    try:
+        files = [p for p in folder.iterdir() if p.suffix == ".png" and p.is_file()]
+    except OSError:
+        return []
+    return sorted(files, key=lambda p: (p.stat().st_mtime_ns, p.name), reverse=True)
+
+
+def last():
+    found = shots()
+    return found[0] if found else None
+
+
+def keep(data, now=None, folder=None, limit=KEEP):
+    """Görüntüyü RAM'e yazar, en eskileri siler. (yeni dosya, silinen dosyalar)"""
+    folder = folder or CACHE
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path = free_name(folder, time.strftime(NAME, time.localtime(now)), ".png")
+    tmp = path.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    os.replace(tmp, path)
+    if now is not None:
+        os.utime(path, (now, now))
+    return path, prune(folder, limit)
+
+
+def prune(folder, limit=KEEP):
+    gone = []
+    for old in shots(folder)[limit:]:
+        try:
+            old.unlink()
+            gone.append(old)
+        except OSError:
+            pass
+    return gone
+
+
+def same_file(a, b):
+    try:
+        return a.stat().st_size == b.stat().st_size and a.read_bytes() == b.read_bytes()
+    except OSError:
+        return False
+
+
+def save(src, folder=None):
+    """src'yi kayıt klasörüne kopyalar (adı: çekildiği an). Aynısı zaten oradaysa onu döndürür."""
+    folder = folder or save_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    stem = time.strftime(NAME, time.localtime(src.stat().st_mtime))
+    suffix = src.suffix.lower() or ".png"
+    for n in range(1, 100):                    # daha önce kaydedildiyse ikinci kopya açma
+        old = folder / (f"{stem}{suffix}" if n == 1 else f"{stem}-{n}{suffix}")
+        if not old.exists():
+            break
+        if same_file(old, src):
+            return old
+    dest = free_name(folder, stem, suffix)
+    shutil.copyfile(src, dest)
+    return dest
+
+
+def short(path):
+    home = str(Path.home())
+    text = str(path)
+    return "~" + text[len(home):] if text.startswith(home + "/") else text
+
+
+def notify_saved(dest):
+    """"Screenshot saved" bildirimi; "Show in folder" klasörü açar (SAVED_WAIT saniye)."""
+    script = ('a=$(timeout "$1" notify-send --app-name="$2" --hint="string:image-path:$3" '
+              '--action=show="Show in folder" "Screenshot saved" "$4" 2>/dev/null); '
+              '[ "$a" = show ] && exec xdg-open "$5"')
+    subprocess.Popen(["sh", "-c", script, "sh", str(SAVED_WAIT), APP, dest.as_uri(), short(dest),
+                      str(dest.parent)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def notify_plain(summary, body=""):
+    subprocess.run(["notify-send", f"--app-name={APP}", summary, body],
+                   stderr=subprocess.DEVNULL, check=False)
+
+
+def cmd_save(args):
+    src = Path(args[0]) if args else last()
+    if src is None or not src.is_file():
+        notify_plain("No screenshot to save", "Take one with Print, then try again.")
+        sys.exit("screenshot: no screenshot to save")
+    try:
+        dest = save(src)
+    except OSError as err:
+        notify_plain("Could not save the screenshot", str(err))
+        sys.exit(f"screenshot: {err}")
+    print(dest)
+    notify_saved(dest)
+
+
+def edit(path):
+    subprocess.Popen([str(BIN / "screenshot-edit"), str(path)], stdin=subprocess.DEVNULL,
+                     start_new_session=True)
+
+
+# ── watch: niri olayları → bildirim ──
+
+def read_clipboard_png(limit=256 * 1024 * 1024):
+    try:
+        proc = subprocess.Popen(["wl-paste", "--no-newline", "--type", "image/png"],
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except OSError:
+        return None
+    data = proc.stdout.read(limit + 1)
+    if len(data) > limit:
+        proc.kill()
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+    return data if data.startswith(PNG_MAGIC) and len(data) <= limit else None
+
+
+def under(path, folder):
+    try:
+        Path(path).resolve().relative_to(folder.resolve())
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def parse_event(line):
+    """niri olay satırı → ("shot", path ya da None) / None."""
+    try:
+        event = json.loads(line)
+    except ValueError:
+        return None
+    if not isinstance(event, dict) or "ScreenshotCaptured" not in event:
+        return None
+    body = event["ScreenshotCaptured"]
+    path = body.get("path") if isinstance(body, dict) else None
+    return ("shot", path if isinstance(path, str) and path else None)
+
+
+class Watcher:
+    def __init__(self):
+        from gi.repository import Gio, GLib
+        self.Gio, self.GLib = Gio, GLib
+        self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        self.notes = {}                       # bildirim no → (tür, dosya)
+        for signal, handler in (("ActionInvoked", self.on_action),
+                                ("NotificationClosed", self.on_closed)):
+            self.bus.signal_subscribe(None, "org.freedesktop.Notifications", signal,
+                                      "/org/freedesktop/Notifications", None,
+                                      Gio.DBusSignalFlags.NONE, handler)
+        path = os.environ.get("NIRI_SOCKET")
+        if not path:
+            sys.exit("screenshot: NIRI_SOCKET is not set (is this a niri session?)")
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            self.sock.connect(path)
+            self.sock.sendall(b'"EventStream"\n')
+        except OSError as err:
+            sys.exit(f"screenshot: cannot reach niri: {err}")
+        self.sock.setblocking(False)
+        self.buf = b""
+        GLib.io_add_watch(self.sock.fileno(), GLib.PRIORITY_DEFAULT,
+                          GLib.IOCondition.IN | GLib.IOCondition.HUP | GLib.IOCondition.ERR,
+                          self.on_events)
+        self.loop = GLib.MainLoop()
+
+    def run(self):
+        self.loop.run()
+
+    def on_events(self, _fd, _cond):
+        try:
+            while True:
+                chunk = self.sock.recv(65536)
+                if not chunk:                  # niri kapandı
+                    self.loop.quit()
+                    return False
+                self.buf += chunk
+        except BlockingIOError:
+            pass
+        except OSError:
+            self.loop.quit()
+            return False
+        *lines, self.buf = self.buf.split(b"\n")
+        for line in lines:
+            event = parse_event(line)
+            if event:
+                self.on_shot(event[1])
+        return True
+
+    def on_shot(self, path):
+        if path and under(path, CACHE):        # screenshot-edit aldı: swappy zaten açılıyor
+            for old in prune(CACHE):
+                self.forget(old)
+            return
+        if path:                               # local.kdl'de screenshot-path verilmiş: diskte
+            self.notify("Screenshot saved", short(path), Path(path),
+                        [("default", "Edit"), ("edit", "Edit"), ("show", "Show in folder")],
+                        "saved")
+            return
+        data = read_clipboard_png()
+        if not data:
+            print("screenshot: no image/png on the clipboard", file=sys.stderr)
+            return
+        try:
+            shot, gone = keep(data)
+        except OSError as err:
+            print(f"screenshot: cannot keep the image: {err}", file=sys.stderr)
+            return
+        for old in gone:
+            self.forget(old)
+        self.notify("Screenshot copied", "Paste it with Ctrl+V, or save it to Pictures.", shot,
+                    [("default", "Edit"), ("save", "Save"), ("edit", "Edit")], "copied")
+
+    def capabilities(self):
+        try:
+            reply = self.bus.call_sync(
+                "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+                "org.freedesktop.Notifications", "GetCapabilities", None,
+                self.GLib.VariantType("(as)"), self.Gio.DBusCallFlags.NONE, 2000, None)
+            return reply.unpack()[0]
+        except self.GLib.Error:
+            return []
+
+    def notify(self, summary, body, path, actions, kind):
+        GLib = self.GLib
+        flat = [part for pair in actions for part in pair]
+        hints = {}
+        if "body-images" in self.capabilities():   # swaync: gövdede büyük önizleme
+            body = f'{body}<img src="{path.as_uri()}" alt="Screenshot"/>'
+        else:                                      # mako vb.: simge yerine küçük resim
+            hints["image-path"] = GLib.Variant("s", path.as_uri())
+        try:
+            reply = self.bus.call_sync(
+                "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+                "org.freedesktop.Notifications", "Notify",
+                GLib.Variant("(susssasa{sv}i)", (APP, 0, "camera-photo", summary, body, flat,
+                                                 hints, -1)),
+                GLib.VariantType("(u)"), self.Gio.DBusCallFlags.NONE, 5000, None)
+        except GLib.Error as err:
+            print(f"screenshot: notification failed: {err.message}", file=sys.stderr)
+            return
+        self.notes[reply.unpack()[0]] = (kind, path)
+
+    def forget(self, path):
+        """RAM'den silinen görüntünün bildirimini de kapat (Save artık çalışmaz)."""
+        for nid, (_kind, p) in list(self.notes.items()):
+            if p == path:
+                del self.notes[nid]
+                try:
+                    self.bus.call_sync("org.freedesktop.Notifications",
+                                       "/org/freedesktop/Notifications",
+                                       "org.freedesktop.Notifications", "CloseNotification",
+                                       self.GLib.Variant("(u)", (nid,)), None,
+                                       self.Gio.DBusCallFlags.NONE, 2000, None)
+                except self.GLib.Error:
+                    pass
+
+    def on_action(self, _bus, _sender, _path, _iface, _signal, params):
+        nid, key = params.unpack()
+        if nid not in self.notes:
+            return
+        _kind, path = self.notes[nid]
+        if key in ("default", "edit"):
+            edit(path)
+        elif key == "save":
+            try:
+                notify_saved(save(path))
+            except OSError as err:
+                notify_plain("Could not save the screenshot", str(err))
+        elif key == "show":
+            subprocess.Popen(["xdg-open", str(path.parent)], start_new_session=True,
+                             stdin=subprocess.DEVNULL)
+
+    def on_closed(self, _bus, _sender, _path, _iface, _signal, params):
+        self.notes.pop(params.unpack()[0], None)
+
+
+def selftest():
+    import tempfile
+    failed = []
+
+    def check(name, got, want):
+        if got != want:
+            failed.append(name)
+            print(f"FAIL {name}: got {got!r}, want {want!r}")
+
+    check("event null", parse_event(b'{"ScreenshotCaptured":{"path":null}}'), ("shot", None))
+    check("event path", parse_event(b'{"ScreenshotCaptured":{"path":"/a/b.png"}}'),
+          ("shot", "/a/b.png"))
+    check("other event", parse_event(b'{"WindowClosed":{"id":3}}'), None)
+    check("junk", parse_event(b'{"Screensh'), None)
+    with tempfile.TemporaryDirectory() as d:
+        cache, out = Path(d) / "cache", Path(d) / "out"
+        t = time.mktime((2026, 12, 4, 10, 11, 12, 0, 0, -1))
+        made = [keep(PNG_MAGIC + bytes([n]), t + n / 2, cache, limit=3) for n in range(5)]
+        names = [p.name for p in shots(cache)]
+        check("kept newest", names, ["2026-12-04_10-11-14.png", "2026-12-04_10-11-13-2.png",
+                                     "2026-12-04_10-11-13.png"])
+        check("pruned", [g.name for _p, gone in made for g in gone],
+              ["2026-12-04_10-11-12.png", "2026-12-04_10-11-12-2.png"])
+        check("private", oct(cache.stat().st_mode & 0o777), "0o700")
+        newest = shots(cache)[0]
+        first = save(newest, out)
+        again = save(newest, out)
+        other = save(shots(cache)[1], out)
+        check("save name", first.name, "2026-12-04_10-11-14.png")
+        check("save twice", again, first)
+        check("save other", other.name, "2026-12-04_10-11-13.png")
+        check("saved bytes", first.read_bytes(), newest.read_bytes())
+        check("under", (under(newest, cache), under(first, cache)), (True, False))
+    check("short", short(Path.home() / "Pictures/x.png"), "~/Pictures/x.png")
+    if failed:
+        sys.exit(1)
+    print("screenshot: ok")
+
+
+def main():
+    args = sys.argv[1:]
+    cmd = args[0] if args else ""
+    if cmd == "watch" and len(args) == 1:
+        Watcher().run()
+    elif cmd == "save" and len(args) <= 2:
+        cmd_save(args[1:])
+    elif cmd == "last" and len(args) == 1:
+        path = last()
+        if not path:
+            sys.exit(1)
+        print(path)
+    elif cmd == "selftest":
+        selftest()
+    else:
+        sys.exit("usage: screenshot watch | save [FILE] | last | selftest")
+
+
+if __name__ == "__main__":
+    main()

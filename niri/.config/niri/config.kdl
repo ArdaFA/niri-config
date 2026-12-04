@@ -21,6 +21,12 @@
 //
 // Kaydettiğin her değişiklik anında uygulanır. Hata kontrolü için: niri validate
 
+// Ekran görüntüleri yalnızca panoya kopyalanır, diske kendiliğinden yazılmaz. Kaydetmek için
+// gelen bildirimdeki "Save" düğmesi (screenshot-watch servisi, `screenshot save`). Hepsini yine
+// otomatik kaydetmek istersen local.kdl'ye (bu satırdan sonra dahil edildiği için onu ezer):
+//   screenshot-path "~/Pictures/Screenshots/%Y-%m-%d_%H-%M-%S.png"
+screenshot-path null
+
 include "input.kdl"
 include optional=true "~/.config/niri/local.kdl"
 include optional=true "~/.local/state/settings/niri.kdl"
@@ -41,8 +47,6 @@ spawn-sh-at-startup "exec ~/.local/bin/session daemon"
 
 // Uygulamalardan kendi başlık çubuklarını çizmemelerini iste (sade görünüm).
 prefer-no-csd
-
-screenshot-path "~/Pictures/Screenshots/%Y-%m-%d_%H-%M-%S.png"
 
 // Açılışta kısayol listesini gösterme. Listeyi açmak için: Super+Shift+ß (Super+?)
 hotkey-overlay {

@@ -24,6 +24,10 @@ include=~/.local/state/theme/mako
 [urgency=critical]
 default-timeout=0
 
+# niri'nin kendi "Screenshot captured" bildirimi: yerine `screenshot watch` düğmeli olanı gösterir.
+[app-name=niri summary="Screenshot captured"]
+invisible=1
+
 # Ses/parlaklık göstergesi (osd scripti): üst ortada, tek satır, geçmişe yazılmaz.
 [app-name=osd]
 anchor=top-center

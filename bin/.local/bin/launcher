@@ -503,8 +503,9 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 gi.require_version("GtkLayerShell", "0.1")
 gi.require_version("Pango", "1.0")
+gi.require_version("GdkPixbuf", "2.0")
 import cairo  # noqa: E402
-from gi.repository import Gdk, Gio, GLib, Gtk, GtkLayerShell, Pango  # noqa: E402
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, GtkLayerShell, Pango  # noqa: E402
 
 try:  # PyGObject 3.52+ (FreeBSD) eski adı eskimiş sayar; Fedora 43'teki sürümde yeni ad yok.
     gi.require_version("GLibUnix", "2.0")
@@ -543,6 +544,8 @@ EMOJI_DICT = data_file("ibus/dicts/emoji-en.dict")
 QS = BIN / "quick-settings"
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
 CLIPBOARD = Path(os.environ.get("CLIPBOARD_HISTORY") or RUNTIME / "clipboard/history.json")
+CLIP_IMAGE = re.compile(r"[0-9a-f]{20}\.(png|jpg|webp|gif|bmp)")   # `clipboard` ile aynı
+THUMB_SIZE = (64, 36)       # pano resimlerinin satırdaki önizlemesi (mantıksal piksel)
 PLACEHOLDERS = {"search": "Search apps, windows, files, settings",
                 "clipboard": "Search clipboard history"}
 TERMINAL = "alacritty"   # komutla açarken `-e` ile verilir (foot gibi doğrudan almıyor)
@@ -644,13 +647,67 @@ def read_json(path):
         return None
 
 
+def valid_clip(c):
+    if not isinstance(c, dict):
+        return False
+    if "text" in c:
+        return isinstance(c["text"], str)
+    return (isinstance(c.get("image"), str) and bool(CLIP_IMAGE.fullmatch(c["image"]))
+            and isinstance(c.get("mime"), str) and isinstance(c.get("bytes"), int))
+
+
 def read_clips():
     try:
         data = json.loads(CLIPBOARD.read_text())
     except (OSError, ValueError):
         return []
-    return [c for c in data if isinstance(c, dict) and isinstance(c.get("text"), str)] \
-        if isinstance(data, list) else []
+    return [c for c in data if valid_clip(c)] if isinstance(data, list) else []
+
+
+def size_text(n):
+    if n < 1024 * 1024:
+        return f"{max(1, round(n / 1024))} KB"
+    return f"{n / (1024 * 1024):.1f} MB"
+
+
+THUMBS = {}     # önizleme dosyası → cairo yüzeyi (pano kipine her geçişte temizlenir)
+
+
+def thumb_surface(path):
+    """Pano resminin yuvarlak köşeli önizlemesi; 2× çözünürlükte (HiDPI'da da keskin)."""
+    if path in THUMBS:
+        return THUMBS[path]
+    surface = None
+    try:
+        pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), THUMB_SIZE[0] * 2,
+                                                      THUMB_SIZE[1] * 2, True)
+    except GLib.Error:
+        pix = None
+    if pix:
+        w, h = pix.get_width(), pix.get_height()
+        surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+        cr = cairo.Context(surface)
+        r = min(10, w / 2, h / 2)
+        cr.new_sub_path()
+        for cx, cy, a in ((w - r, r, -math.pi / 2), (w - r, h - r, 0), (r, h - r, math.pi / 2),
+                          (r, r, math.pi)):
+            cr.arc(cx, cy, r, a, a + math.pi / 2)
+        cr.close_path()
+        cr.save()
+        cr.clip_preserve()
+        Gdk.cairo_set_source_pixbuf(cr, pix, 0, 0)
+        cr.paint()
+        cr.restore()
+        cr.set_source_rgba(1, 1, 1, 0.18)               # beyaz ekran görüntüsü koyu temada kaybolmasın
+        cr.set_line_width(2)
+        cr.stroke()
+        surface.set_device_scale(2, 2)
+    THUMBS[path] = surface
+    return surface
+
+
+def copy_image(path, mime):
+    spawn("sh", "-c", 'exec wl-copy --type "$1" < "$2"', "sh", mime, str(path))
 
 
 def ago(seconds):
@@ -792,12 +849,12 @@ def parse_bool(out):
 
 class Item:
     __slots__ = ("group", "key", "title", "sub", "icon", "emoji", "score", "run", "hint",
-                 "alt", "alt_hint", "toggle", "pending", "stay")
+                 "alt", "alt_hint", "toggle", "pending", "stay", "thumb")
 
     def __init__(self, group, key, title, sub="", icon=None, score=0.0, run=None, hint="Open",
-                 alt=None, alt_hint="", toggle=None, emoji=None, pending=False):
+                 alt=None, alt_hint="", toggle=None, emoji=None, pending=False, thumb=None):
         self.group, self.key, self.title, self.sub = group, key, title, sub
-        self.icon, self.emoji, self.score = icon, emoji, score
+        self.icon, self.emoji, self.score, self.thumb = icon, emoji, score, thumb
         self.run, self.hint, self.alt, self.alt_hint = run, hint, alt, alt_hint
         self.toggle, self.pending = toggle, pending
         self.stay = False                   # True: pencere kapanmadan çalışır (ör. moda geçiş)
@@ -828,7 +885,11 @@ class Row(Gtk.ListBoxRow):
         if item.group == "calc":
             style.add_class("calc")
         box = Gtk.Box(spacing=10)
-        if item.emoji:
+        surface = thumb_surface(item.thumb) if item.thumb else None
+        if surface:
+            icon = Gtk.Image.new_from_surface(surface)
+            icon.set_size_request(*THUMB_SIZE)
+        elif item.emoji:
             icon = Gtk.Label(label=item.emoji)
             icon.get_style_context().add_class("emoji")
         elif item.icon:
@@ -836,7 +897,8 @@ class Row(Gtk.ListBoxRow):
             icon.set_pixel_size(20)
         else:
             icon = Gtk.Box()
-        icon.set_size_request(22, 22)
+        if not surface:                     # pano: metin de resim önizlemesi hizasından başlasın
+            icon.set_size_request(THUMB_SIZE[0] if item.group == "clipboard" else 22, 22)
         box.pack_start(icon, False, False, 0)
         title = Gtk.Label(label=item.title, xalign=0, ellipsize=Pango.EllipsizeMode.END,
                           width_chars=14)
@@ -1083,6 +1145,7 @@ class Launcher:
         self.entry.set_placeholder_text(PLACEHOLDERS[mode])
         if mode == "clipboard":
             self.clips = read_clips()
+            THUMBS.clear()                  # silinen resimlerin önizlemeleri bellekte kalmasın
 
     def reset(self):
         """Kapanınca boş hale dön: bir sonraki açılış anında olsun."""
@@ -1889,6 +1952,9 @@ class Launcher:
             "screen capture annotate swappy draw", lambda: spawn(BIN / "screenshot-edit"))
         add("Edit last screenshot", "Tools", ("document-edit-symbolic",),
             "screen capture annotate swappy draw", lambda: spawn(BIN / "screenshot-edit", "last"))
+        add("Save last screenshot", "Tools", ("document-save-symbolic",),
+            "screen capture keep store download file pictures folder",
+            lambda: spawn(BIN / "screenshot", "save"), "Save")
         add("Keyboard shortcuts", "Tools", ("input-keyboard-symbolic",),
             "keys hotkeys bindings help cheatsheet", lambda: run_async(niri + ["show-hotkey-overlay"]),
             "Show")
@@ -1993,6 +2059,11 @@ class Launcher:
         now = time.time()
         found = []
         for clip in self.clips:
+            if "image" in clip:
+                item = self.clip_image(clip, words, now)
+                if item:
+                    found.append(item)
+                continue
             text = clip["text"]
             if words and not match(words, [(fold(text), 1.0)]):
                 continue
@@ -2005,6 +2076,23 @@ class Launcher:
                               themed("edit-paste-symbolic", "edit-copy-symbolic"), hint="Copy",
                               run=lambda text=text: copy(text)))
         return found
+
+    def clip_image(self, clip, words, now):
+        path = CLIPBOARD.parent / "images" / clip["image"]
+        if not path.is_file():
+            return None
+        title = f"Image {clip['w']} × {clip['h']}" if clip.get("w") else "Image"
+        if words and not match(words, [(fold(title), 1.0),
+                                       (fold("picture photo screenshot png jpg resim"), 0.7)]):
+            return None
+        thumb = path.with_name(path.name.split(".")[0] + ".thumb.png")
+        sub = f"{size_text(clip['bytes'])} · {ago(now - clip.get('time', now))}"
+        mime = clip["mime"]
+        return Item("clipboard", ("clip-image", clip["image"]), title, sub,
+                    themed("image-x-generic-symbolic", "image-x-generic"), hint="Copy",
+                    run=lambda: copy_image(path, mime), alt_hint="Save",
+                    alt=lambda: spawn(BIN / "screenshot", "save", path),
+                    thumb=thumb if thumb.is_file() else None)
 
     def on_signal(self, mode):
         # Bir sonraki döngü turunda: pencereyi göstermek gtk-layer-shell'e Wayland gidiş-dönüşü

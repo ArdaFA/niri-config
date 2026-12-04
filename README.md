@@ -73,7 +73,8 @@ Eski masaüstüne dönmek için aynı menüden **Plasma**'yı (ya da **GNOME**'u
 | `Super+Enter` | terminal (alacritty) |
 | `Super+Shift+Enter` | terminal (foot) |
 | `Alt+Space` | arama: uygulama, pencere, dosya, ayar, hesap makinesi, emoji, renk, zamanlayıcı, `>` komut, Bluetooth/Wi-Fi/ses |
-| `Super+Ctrl+V` | pano geçmişi: son kopyaladığın 50 metin |
+| `Super+Ctrl+V` | pano geçmişi: son kopyaladığın 50 şey (metin ve resim, ekran görüntüleri dahil) |
+| `Print` | ekran görüntüsü (alan seç): panoya kopyalanır, diske yazılmaz; bildirimdeki **Save** kaydeder |
 | `Super+S` | ayarlar: duvar kağıdı, renkler, monitör, gece ışığı, touchpad, klavye (Türkçe harfler), **kısayollar** (gör, değiştir, kendi kısayolunu ekle), kilit süresi, varsayılan uygulamalar |
 | `Super+Q` | pencereyi kapat |
 | `Super+?` (Almanca `Super+Shift+ß`, Türkçe Q `Super+Shift+*`, ABD `Super+Shift+/`) | ekranda kısa kısayol listesi |
@@ -87,6 +88,9 @@ Waybar, swaync gibi servisler bu modda başlamaz: onları yalnızca gerçek otur
 
 | Ne | Nasıl kullanılır | Bölüm |
 |---|---|---|
+| **Ekran görüntüleri yalnızca panoya** | `Print` ile aldığın görüntü artık `~/Pictures/Screenshots`'a kendiliğinden kaydedilmez, yalnızca panoya kopyalanır. Sağ üstte önizlemeli bir bildirim çıkar: **Save** kaydeder, **Edit** (ya da bildirime tıklamak) swappy'de açar. Son 10 görüntü oturum boyunca RAM'de durur. | [Ekran görüntüsü](#ekran-görüntüsü) |
+| **Pano geçmişinde resimler** | `Super+Ctrl+V` artık resimleri de tutar (ekran görüntüleri, tarayıcıda "Copy image"): küçük önizlemeyle görünür, `Enter` tekrar kopyalar, `Ctrl+Enter` kaydeder. En fazla 10 resim / 30 MB, yine yalnızca RAM'de. | [Pano geçmişi](#pano-geçmişi-superctrlv) |
+| **Fare tuşları da kısayol olur** | `Super+S` → **Shortcuts**: tuş kutusu açıkken farenin orta, geri ya da ileri tuşuna bas (`Super`/`Ctrl`/`Alt` ile de). Başka bir fare tuşuna basınca numarasını söyler. | [Kısayolları değiştirmek](#kısayolları-değiştirmek-ayarlar--shortcuts) |
 | **Kısayollar ayarlarda** | `Super+S` → **Shortcuts**: bütün kısayollar, aranabilir. Bir tuşa tıkla, yenisine bas; başka bir kısayolun tuşuysa sorar. **Add shortcut**: bir uygulamaya ya da komuta kendi kısayolunu ver. Repodaki `binds.kdl` değişmez. | [Kısayolları değiştirmek](#kısayolları-değiştirmek-ayarlar--shortcuts) |
 
 ### Yenilikler (2 Aralık 2026)
@@ -252,19 +256,25 @@ gruplar hâlinde gelir; en uygun olan seçili durur, `Enter` açar.
 
 ### Pano geçmişi (Super+Ctrl+V)
 
-`Super+Ctrl+V` aynı pencereyi **pano modunda** açar: son kopyaladığın metinler, en yenisi üstte.
-Yazarak içinde ara, `Enter` seçileni tekrar panoya koyar, sonra `Ctrl+V` ile yapıştır.
+`Super+Ctrl+V` aynı pencereyi **pano modunda** açar: son kopyaladıkların (metin ve resim), en
+yenisi üstte. Yazarak içinde ara, `Enter` seçileni tekrar panoya koyar, sonra `Ctrl+V` ile
+yapıştır. Resimler küçük önizlemeyle görünür; resimde `Ctrl+Enter` onu `~/Pictures/Screenshots`'a
+kaydeder. Resimleri aramak için `image` (ya da `screenshot`, `resim`) yaz.
 Arama açıkken `Super+Ctrl+V` pano moduna geçer; aramada "clipboard" yazıp **Clipboard history**
 seçmek de aynı şeyi yapar. (`Super+V` niri'nin "pencereyi yüzdür" kısayolu, o yüzden `Ctrl` var.)
 
-- **Ne kaydedilir:** yalnızca metin (resim yok), en fazla 50 kayıt, her biri en fazla 64 KB. Aynı
-  metni tekrar kopyalarsan yeni kayıt açılmaz, eskisi en üste çıkar.
-- **Gizlilik:** geçmiş diske yazılmaz. `$XDG_RUNTIME_DIR/clipboard/` RAM'dedir; oturumu kapatınca
+- **Ne kaydedilir:** en fazla 50 kayıt. Metin en fazla 64 KB. Resimler (ekran görüntüleri,
+  tarayıcıda "Copy image", resim düzenleyicileri): en fazla 10 tane, hepsi birlikte en fazla 30 MB;
+  yenisi gelince en eskisi düşer. Aynı şeyi tekrar kopyalarsan yeni kayıt açılmaz, eskisi en
+  üste çıkar. Kopyalanan hem metin hem resim sunuyorsa (ör. LibreOffice'te hücreler) metin
+  kaydedilir. Dosya yöneticisinde bir dosyayı kopyalamak resmi değil, yolunu kaydeder.
+- **Gizlilik:** geçmiş, resimler dahil, diske yazılmaz. `$XDG_RUNTIME_DIR/clipboard/` RAM'dedir; oturumu kapatınca
   ya da bilgisayarı yeniden başlatınca silinir. Dosya yalnızca sana okunur (`600`). Parola
   yöneticilerinin "gizli" diye işaretlediği kopyalamalar (KeePassXC, KDE Wallet…) hiç
   kaydedilmez. Hemen silmek için aramada **Clear clipboard history** ya da `clipboard clear`.
 - **Nasıl çalışıyor:** `clipboard-history.service` arka planda `wl-paste --watch` çalıştırır; her
-  kopyalamada `clipboard store` metni geçmişe ekler. Pencere `launcher`'ın kendisi
+  kopyalamada `clipboard store` sunulan türlere bakıp metni ya da resmi geçmişe ekler (resmin
+  yanına launcher'ın gösterdiği küçük bir önizleme yazar). Pencere `launcher`'ın kendisi
   (`SIGUSR2` ile pano modunda açılır), ayrı bir program yok. KDE oturumunda çalışmaz; orada
   KDE'nin kendi pano geçmişi (Klipper) var.
 
@@ -580,14 +590,15 @@ niri config'i **canlı yenilenir**: kaydettiğin an uygulanır.
 | `bin/.local/bin/bar-status` | Waybar'ın gerektiğinde görünen göstergeleri: MIC/CAM/SCR, MIC off, FAIL, CPU/MEM/TEMP, VPN, ECO/PERF |
 | `bin/.local/bin/awake` | Ekranı açık tutar (kafein): boşta kilit ve ekran kapatma durur |
 | `bin/.local/bin/night-light` | Gece ışığını açar/kapatır (`night-light.service`) |
-| `bin/.local/bin/screenshot-edit` | Alan seçtirip görüntüyü swappy'de açar (ya da son görüntüyü) |
+| `bin/.local/bin/screenshot-edit` | Alan seçtirip görüntüyü swappy'de açar (ya da son görüntüyü, ya da verilen dosyayı) |
+| `bin/.local/bin/screenshot`, `systemd/.config/systemd/user/screenshot-watch.service` | Ekran görüntüsü bildirimi (**Save** · **Edit**), son 10 görüntüyü RAM'de tutar; `screenshot save` son görüntüyü kaydeder, bkz. [Ekran görüntüsü](#ekran-görüntüsü) |
 | `bin/.local/bin/screen-record` | Ekran kaydı (wf-recorder): başlat/durdur, Waybar'daki `REC` |
 | `bin/.local/bin/launcher` | Arama penceresi (`Alt+Space`), bkz. [Arama](#arama-altspace) |
 | `systemd/.config/systemd/user/launcher.service` | Arama penceresini arka planda hazır tutar |
 | `bin/.local/bin/updates` | Panelde `UPD` sayısı ve "Update system" (terminalde dnf + Flatpak) |
 | `bin/.local/bin/timer-status` | Panelde `TMR` geri sayımı (aramadan kurulan zamanlayıcılar) |
 | `bin/.local/bin/clipboard` | Pano geçmişini tutar (`store`, `list`, `clear`), bkz. [Pano geçmişi](#pano-geçmişi-superctrlv) |
-| `systemd/.config/systemd/user/clipboard-history.service` | Her kopyalamayı `clipboard store`'a verir (`wl-paste --watch`) |
+| `systemd/.config/systemd/user/clipboard-history.service` | Her kopyalamada `clipboard store`'u çalıştırır (`wl-paste --watch`) |
 | `bin/.local/bin/settings` | Ayarlar penceresi (`Super+S`), bkz. [Ayarlar uygulaması](#ayarlar-uygulaması) |
 | `bin/.local/share/applications/dotfiles.settings.desktop` | Ayarlar penceresinin başlatıcıdaki kaydı (KDE menüsünde gizli) |
 | `bin/.local/bin/shortcuts` | Bütün kısayollar penceresi: `binds.kdl`'yi (ve Ayarlar → Shortcuts'taki değişiklikleri) okur, aranabilir; `shortcuts list` terminalde, `shortcuts reset` değişiklikleri geri alır. Ayarlar uygulaması kısayol sayfası için bunu modül olarak kullanır. |
@@ -621,7 +632,8 @@ niri config'i **canlı yenilenir**: kaydettiğin an uygulanır.
 | `~/.cache/settings/` | Duvar kağıtlarının küçük resimleri (silinebilir, yeniden üretilir) |
 | `~/.config/niri-mimeapps.list` | Ayarlar → Default apps'in yazdığı, yalnızca niri oturumunun okuduğu varsayılan uygulamalar |
 | `~/.local/state/launcher/` | Arama penceresinin hatırladığı sık kullanılan uygulamalar, emojiler ve `>` komutları |
-| `$XDG_RUNTIME_DIR/clipboard/` | Pano geçmişi (RAM'de, oturum kapanınca silinir) |
+| `$XDG_RUNTIME_DIR/clipboard/` | Pano geçmişi, resimler `images/` altında (RAM'de, oturum kapanınca silinir) |
+| `$XDG_RUNTIME_DIR/screenshots/` | Son 10 ekran görüntüsü (RAM'de); kaydedilenler `~/Pictures/Screenshots/` |
 | `~/.config/systemd/user/niri.service.wants/` | `install.sh`'nin oluşturduğu servis bağlantıları (systemd'li sistemlerde) |
 | `~/.local/state/niri-session/` | systemd'siz oturumda (FreeBSD) servislerin günlükleri ve `niri-start`'ın niri günlüğü |
 | `~/.local/share/fonts/DepartureMono/` `CozetteVector/`, `Monocraft/`, `MonaspaceNeon/` | Fontlar (adım 3 ve 3b) |
@@ -655,7 +667,8 @@ systemctl --user status niri-polkit theme-apply waybar swaync swaybg swayidle la
 niri-start → ck-launch-session → dbus-run-session → niri --session
         └─ config.kdl: spawn-sh-at-startup "session daemon"
              tema → niri-polkit · waybar · swaync · swaybg · swayidle · layout-mode
-                    · launcher · clipboard-history · device-notify (+ gece ışığı, açıksa)
+                    · launcher · clipboard-history · screenshot-watch · device-notify
+                    · displays-watch · dock (+ gece ışığı, açıksa)
              XDG autostart (niri msg action spawn-sh ile)
 ```
 
@@ -1072,7 +1085,27 @@ tutamak olmaz. Bu yüzden `Super` + sağ tık her pencerede aynı çalışan yol
 
 ### Ekran görüntüsü
 
-Görüntü `~/Pictures/Screenshots/` içine kaydedilir ve panoya kopyalanır.
+Görüntü **yalnızca panoya kopyalanır**, diske kendiliğinden yazılmaz: `Ctrl+V` ile istediğin
+yere yapıştır. Sağ üstte önizlemeli bir bildirim çıkar:
+
+- **Save**: `~/Pictures/Screenshots/` içine kaydeder (adı çekildiği an, ör. `2026-12-04_17-43-32.png`;
+  iki kez basarsan ikinci kopya açılmaz). "Screenshot saved" bildirimindeki **Show in folder**
+  klasörü açar.
+- **Edit** ya da bildirimin kendisine tıklamak: swappy'de açar (aşağıda); orada `Ctrl+S`
+  düzenlenmiş halini kaydeder.
+- Bildirim birkaç saniye sonra kaybolur ama bildirim panelinde kalır; **Save** oradan da çalışır.
+- Son 10 görüntü oturum boyunca RAM'de durur (`$XDG_RUNTIME_DIR/screenshots/`); daha eskisinin
+  bildirimi kendiliğinden kapanır. Hepsi pano geçmişinde de (`Super+Ctrl+V`) önizlemeyle görünür.
+- Sonradan kaydetmek: aramada **Save last screenshot**, terminalde `screenshot save`, pano
+  geçmişinde resmin üstünde `Ctrl+Enter`.
+- Her görüntüyü eskisi gibi otomatik kaydetmek istersen `~/.config/niri/local.kdl`'ye ekle:
+  `screenshot-path "~/Pictures/Screenshots/%Y-%m-%d_%H-%M-%S.png"`. O zaman bildirim
+  "Screenshot saved" olur (**Edit**, **Show in folder**).
+
+Bildirimi `screenshot-watch.service` (`screenshot watch`) gösterir: niri'nin olay akışını dinler,
+her ekran görüntüsünde panodaki resmin bir kopyasını alır. niri'nin kendi "Screenshot captured"
+bildirimi swaync ayarında gizli. Düğmeler swaync'te görünür; mako'da (yedek) bildirime tıklamak
+Edit'tir, kaydetmek için `screenshot save`.
 
 | Kısayol | İş |
 |---|---|
@@ -1080,12 +1113,12 @@ Görüntü `~/Pictures/Screenshots/` içine kaydedilir ve panoya kopyalanır.
 | `Ctrl+Print` | Bütün ekran |
 | `Alt+Print` | Odaktaki pencere |
 | `Shift+Print` veya `Super+Alt+S` | Alan seç, sonra **swappy**'de üstüne çiz |
-| `Super+Print` | Son ekran görüntüsünü swappy'de aç (klasörde yoksa panodakini) |
+| `Super+Print` | Son ekran görüntüsünü swappy'de aç (yoksa panodaki resmi) |
 
 **swappy** (`screenshot-edit`): dikdörtgen, ok, elips, yazı, fırça, bulanıklaştırma.
 Tuşlar (küçük harf): `r` dikdörtgen · `a` ok · `o` elips · `t` yazı · `b` fırça ·
 `d` bulanıklaştır · `Ctrl+B` renk ve kalınlık paneli · `Ctrl+Z` geri al · `Esc` kapat.
-Büyük `R` / `G` / `B` rengi kırmızı / yeşil / mavi yapar. `Ctrl+S` düzenlenmiş halini aynı klasöre `-edited` ekiyle kaydeder, `Ctrl+C`
+Büyük `R` / `G` / `B` rengi kırmızı / yeşil / mavi yapar. `Ctrl+S` düzenlenmiş halini `~/Pictures/Screenshots/`'a `-edited` ekiyle kaydeder, `Ctrl+C`
 panoya kopyalar; ikisinden sonra pencere kendiliğinden kapanır. Pencere yüzen açılır.
 
 ### Ekran kaydı
@@ -1632,7 +1665,8 @@ journalctl --user -b -u layout-mode   # otomatik düzen
 journalctl --user -b -u swaync        # bildirimler ve hızlı ayarlar paneli
 journalctl --user -b -u launcher      # arama penceresi (Alt+Space)
 journalctl --user -b -u clipboard-history   # pano geçmişi
-systemctl --user status waybar swaync swaybg swayidle theme-apply niri-polkit layout-mode launcher clipboard-history device-notify
+journalctl --user -b -u screenshot-watch    # ekran görüntüsü bildirimi
+systemctl --user status waybar swaync swaybg swayidle theme-apply niri-polkit layout-mode launcher clipboard-history screenshot-watch device-notify
 systemctl --user restart waybar       # panel kaybolduysa
 ```
 
