@@ -9,10 +9,12 @@ state changes; an empty text hides the module.
   bar-status system         CPU / MEM / TEMP while load, memory use or temperature stays high
   bar-status vpn            VPN while traffic goes through a VPN
   bar-status power          ECO / PERF while the power profile is not "balanced"
+                            (FreeBSD: Intel Speed Shift EPP, via quick-settings profile)
   bar-status power reset    switch the power profile back to "balanced"
   bar-status volume         VOL n% (FreeBSD: Waybar's wireplumber module needs PipeWire)
   bar-status backlight      LCD n% (FreeBSD: Waybar's backlight module is Linux-only)
-  bar-status network        NET name (FreeBSD: Waybar's network module is Linux-only)
+  bar-status network        NET name (FreeBSD: Waybar's network module is Linux-only;
+                            Wi-Fi name and signal from wpa_supplicant, also through wifibox)
   bar-status selftest       check the detection rules against sample data
 """
 # Not: Ekranda görünen metinler İngilizce; yorumlar Türkçe.
@@ -21,6 +23,7 @@ state changes; an empty text hides the module.
 # sona retro metin) ve kamerayı yalnızca PipeWire üzerinden görüyor; tarayıcılar kamerayı
 # çoğunlukla doğrudan /dev/video* ile açar.
 
+import html
 import json
 import os
 import re
@@ -45,7 +48,7 @@ PP_PATH = "/net/hadess/PowerProfiles"
 POWER_LABELS = {"power-saver": "ECO", "performance": "PERF"}
 
 # Varsayılan rota bu arayüzlerden birinden geçiyorsa trafik bir VPN'den akıyordur.
-VPN_DEV_RE = re.compile(r"^(tun|tap|wg|ppp|tailscale|cscotun|nordlynx|proton|mullvad)")
+VPN_DEV_RE = re.compile(r"^(tun|tap|wg|ppp|tailscale|wt|cscotun|nordlynx|proton|mullvad)")
 
 
 def emit(state, last):
@@ -493,6 +496,8 @@ def vpn_state(route_dev, cisco_ifaces, nm_active):
     if route_dev and VPN_DEV_RE.match(route_dev):
         if route_dev.startswith("tailscale"):
             tips.append("Tailscale exit node")
+        elif route_dev.startswith("wt"):
+            tips.append(f"NetBird ({route_dev})")
         elif not any(route_dev in t for t in tips):
             tips.append(f"All traffic via {route_dev}")
     if not tips:
@@ -556,9 +561,25 @@ def sleep_forever():
         time.sleep(3600)
 
 
+def cmd_power_freebsd(args):
+    """power-profiles-daemon yok; profil Intel Speed Shift'in enerji tercihinden (EPP) okunur.
+    Okuma ve yazma quick-settings'te (tek yer); burada birkaç saniyede bir yoklanır."""
+    qs = os.path.expanduser("~/.local/bin/quick-settings")
+    if args[:1] == ["reset"]:
+        subprocess.run([qs, "profile", "balanced"])
+        return
+    if run(["sysctl", "-N", "dev.hwpstate_intel.0.epp"]) is None:
+        sleep_forever()             # Intel Speed Shift yok
+    last = None
+    while True:
+        last = emit(power_state((run([qs, "profile"]) or "").strip()), last)
+        time.sleep(3)
+
+
 def cmd_power(args):
     if FREEBSD:
-        sleep_forever()             # power-profiles-daemon yok
+        cmd_power_freebsd(args)
+        return
     Gio, GLib = gio()
     if args[:1] == ["reset"]:
         bus = Gio.bus_get_sync(Gio.BusType.SYSTEM)
@@ -597,7 +618,7 @@ def volume_state(backend, vol, muted, device=""):
     if backend is None:
         return {"text": ""}
     text = LABEL.format("VOL", "--" if muted else f"{vol}%")
-    return {"text": text, "tooltip": f"{device or 'Sound'}: {vol}%" + (" (muted)" if muted else ""),
+    return {"text": text, "tooltip": f"{html.escape(device or 'Sound')}: {vol}%" + (" (muted)" if muted else ""),
             "class": "muted" if muted else ""}
 
 
@@ -621,7 +642,7 @@ def read_volume():
     if out is not None:
         m = re.search(r"(\d+)%", out)
         mute = run(["pactl", "get-sink-mute", "@DEFAULT_SINK@"]) or ""
-        return "pactl", int(m.group(1)) if m else 0, "yes" in mute, "PulseAudio"
+        return "pactl", int(m.group(1)) if m else 0, "yes" in mute, sink_description()
     out = run(["mixer", "vol.volume", "vol.mute"])
     vol = mixer_value(out, "vol.volume")
     if vol is None:
@@ -629,6 +650,21 @@ def read_volume():
     dev = run(["sysctl", "-n", "hw.snd.default_unit"])
     return ("mixer", round(float(vol) * 100), mixer_muted(out, "vol"),
             f"pcm{dev.strip()}" if dev else "")
+
+
+def sink_description(listing=None, default=None):
+    """Varsayılan çıkış aygıtının adı (Linux'ta Waybar'ın gösterdiği gibi):
+    "0 - Realtek ALC257 (Analog 2.0+HP/2.0)" → "Realtek ALC257 (Analog 2.0+HP/2.0)"."""
+    default = default if default is not None else (run(["pactl", "get-default-sink"]) or "").strip()
+    listing = listing if listing is not None else run(["pactl", "list", "sinks"]) or ""
+    name = None
+    for line in listing.splitlines():
+        line = line.strip()
+        if line.startswith("Name:"):
+            name = line[5:].strip()
+        elif line.startswith("Description:") and name == default:
+            return re.sub(r"^\d+ - ", "", line[12:].strip())
+    return "PulseAudio"
 
 
 def sink_changed(line):
@@ -687,17 +723,50 @@ def cmd_backlight():
         time.sleep(2)
 
 
-def network_state(iface, ifconfig):
-    """iface: varsayılan rotanın arayüzü (yoksa None) · ifconfig: `ifconfig <iface>` çıktısı."""
+NET_HINT = "Click: quick settings · Right: networks"
+
+
+def wpa_info(status, signal):
+    """wpa_cli `status` ve `signal_poll` çıktısından (ağ adı, sinyal %) ; bağlı değilse None.
+    Sinyal NetworkManager'daki gibi: -100 dBm → %0, -50 dBm → %100."""
+    if not re.search(r"^wpa_state=COMPLETED$", status or "", re.M):
+        return None
+    ssid = re.search(r"^ssid=(.*)$", status, re.M)
+    rssi = re.search(r"^RSSI=(-?\d+)$", signal or "", re.M)
+    pct = None if not rssi else max(0, min(100, 2 * (int(rssi.group(1)) + 100)))
+    return (ssid.group(1) if ssid else "wifi"), pct
+
+
+def network_state(iface, ifconfig, wpa=None):
+    """iface: varsayılan rotanın arayüzü (yoksa None) · ifconfig: `ifconfig <iface>` çıktısı ·
+    wpa: wpa_info() (wifibox: Wi-Fi sanal makinede, ad ve sinyal wpa_supplicant'tan)."""
     if not iface:
-        return {"text": LABEL.format("NET", "off"), "tooltip": "Disconnected"}
+        return {"text": LABEL.format("NET", "off"), "tooltip": f"Disconnected\n{NET_HINT}"}
     ip = re.search(r"\binet (\S+)", ifconfig or "")
+    addr = f"{ip.group(1) if ip else ''}  {iface}"
     ssid = re.search(r"\bssid (.+?) channel", ifconfig or "")
+    if wpa and (ssid or iface.startswith(("wifibox", "wlan"))):
+        name, pct = wpa
+        name = html.escape(name)                    # Waybar metni Pango biçimlemesi olarak okur
+        sig = f"  {pct}%" if pct is not None else ""
+        return {"text": LABEL.format("NET", name), "tooltip": f"{name}{sig}\n{addr}\n{NET_HINT}"}
     if ssid:
-        name = ssid.group(1).strip('"')
-        return {"text": LABEL.format("NET", name),
-                "tooltip": f"{name}\n{ip.group(1) if ip else ''}  {iface}"}
-    return {"text": LABEL.format("NET", "eth"), "tooltip": f"{ip.group(1) if ip else ''}  {iface}"}
+        name = html.escape(ssid.group(1).strip('"'))
+        return {"text": LABEL.format("NET", name), "tooltip": f"{name}\n{addr}\n{NET_HINT}"}
+    if iface.startswith("wifibox"):
+        return {"text": LABEL.format("NET", "wifi"), "tooltip": f"Wi-Fi (wifibox)\n{addr}\n{NET_HINT}"}
+    return {"text": LABEL.format("NET", "eth"), "tooltip": f"{addr}\n{NET_HINT}"}
+
+
+def wpa_cli(*args):
+    ctrl = "/var/run/wpa_supplicant"
+    try:
+        ifaces = sorted(n for n in os.listdir(ctrl) if not n.startswith("p2p-"))
+    except OSError:
+        return None
+    if not ifaces:
+        return None
+    return run(["wpa_cli", "-p", ctrl, "-i", ifaces[0], *args])
 
 
 def cmd_network():
@@ -705,7 +774,8 @@ def cmd_network():
     while True:
         m = re.search(r"interface: (\S+)", run(["route", "-n", "get", "default"]) or "")
         iface = m.group(1) if m else None
-        last = emit(network_state(iface, run(["ifconfig", iface]) if iface else None), last)
+        wpa = wpa_info(wpa_cli("status"), wpa_cli("signal_poll")) if iface else None
+        last = emit(network_state(iface, run(["ifconfig", iface]) if iface else None, wpa), last)
         time.sleep(5)
 
 
@@ -734,6 +804,8 @@ def cmd_selftest():
         (mixer_muted("vol.volume=0.50:0.50\nvol.mute=on\n", "vol"), True),
         (mixer_muted("vol.mute=off", "vol"), False),
         (mixer_muted("vol.mute=1", "vol"), True),
+        (network_state("wifibox0", "inet 10.0.0.2 netmask 0xffffff00")["text"],
+         "<span alpha='55%'>NET</span> wifi"),
         (privacy_state([], [], []), {"text": ""}),
         (privacy_state(["Firefox"], ["brave"], [{}])["text"], "MIC CAM SCR"),
         ([inhibit_change(a, b) for a, b in ((False, True), (True, True), (True, False), (False, False))],
@@ -777,7 +849,20 @@ def cmd_selftest():
                        "\tssid Home WiFi channel 6 (2437 MHz 11g) bssid 00:11:22:33:44:55\n")["text"],
          "<span alpha='55%'>NET</span> Home WiFi"),
         (network_state("em0", "em0: flags=8843<UP>\n\tinet 10.0.0.2 netmask 0xff000000\n")["tooltip"],
-         "10.0.0.2  em0"),
+         "10.0.0.2  em0\n" + NET_HINT),
+        (wpa_info("wpa_state=SCANNING\n", ""), None),
+        (wpa_info("ssid=Home\nwpa_state=COMPLETED\n", "RSSI=-64\nLINKSPEED=390\n"), ("Home", 72)),
+        (wpa_info("ssid=Home\nwpa_state=COMPLETED\n", "RSSI=-30\n"), ("Home", 100)),
+        (network_state("wifibox0", "inet 10.0.0.2 netmask 0xffffff00", ("Home", 72))["text"],
+         "<span alpha='55%'>NET</span> Home"),
+        (network_state("wifibox0", "inet 10.0.0.2 netmask 0xffffff00", ("Home", 72))["tooltip"],
+         "Home  72%\n10.0.0.2  wifibox0\n" + NET_HINT),
+        (network_state("em0", "inet 10.0.0.2", ("Home", 72))["text"], "<span alpha='55%'>NET</span> eth"),
+        (vpn_state("wt0", [], [])["tooltip"], "NetBird (wt0)"),
+        (sink_description("\tName: a\n\tDescription: 0 - Speakers\n\tName: b\n\tDescription: 2 - HDMI\n", "b"),
+         "HDMI"),
+        (sink_description("", "x"), "PulseAudio"),
+        (network_state("wifibox0", "", ("A&B <5G>", None))["text"], "<span alpha='55%'>NET</span> A&amp;B &lt;5G&gt;"),
     ]
     failed = 0
     for i, (got, want) in enumerate(cases):

@@ -126,12 +126,12 @@
 
     // CPU / MEM / TEMP: yalnızca yük, bellek ya da sıcaklık 15 sn boyunca yüksek kalırsa
     // (eşikler: CPU %80, MEM %85, TEMP 85 °C; bar-status içinde). Kısa sıçramalarda yanıp sönmez.
-    // Tıkla: GNOME System Monitor (işlemler).
+    // Tıkla: GNOME System Monitor (işlemler); kurulu değilse (FreeBSD) terminalde btop / htop / top.
     "custom/system": {
         "exec": "~/.local/bin/bar-status system",
         "return-type": "json",
         "restart-interval": 10,
-        "on-click": "niri msg action spawn -- gnome-system-monitor --show-processes-tab"
+        "on-click": "~/.local/bin/quick-settings open gnome-system-monitor --show-processes-tab"
     },
 
     // VPN: trafik bir VPN'den geçerken (Cisco, NetworkManager VPN/WireGuard, Tailscale exit node).
@@ -165,6 +165,7 @@
     },
 
     // ECO / PERF: güç profili "balanced" değilken. Tıkla: balanced'a dön.
+    // FreeBSD: power-profiles-daemon yerine Intel Speed Shift (EPP; quick-settings profile).
     "custom/power": {
         "exec": "~/.local/bin/bar-status power",
         "return-type": "json",
@@ -267,12 +268,15 @@
 
     // FreeBSD'de Waybar'ın wireplumber, backlight ve network modülleri çalışmaz (PipeWire yok,
     // /sys yok, libnl yok). Bu üçü onların yerine geçer; Linux'ta `uname` kontrolü yüzünden
-    // hiç başlamazlar, başlarsa da boş yazıp gizli kalırlar. Görünüm ve tıklamalar aynı.
+    // hiç başlamazlar, başlarsa da boş yazıp gizli kalırlar. Görünüm ve tıklamalar aynı:
+    // VOL orta tık pavucontrol (PulseAudio ile çalışır), NET sağ tık ağ listesi (wifi menu;
+    // Linux'taki nm-connection-editor / nm-applet yerine, wpa_supplicant üzerinden).
     "custom/volume": {
         "exec": "[ \"$(uname)\" = FreeBSD ] && exec ~/.local/bin/bar-status volume",
         "return-type": "json",
         "restart-interval": 60,
         "on-click": "swaync-client --toggle-panel --skip-wait",
+        "on-click-middle": "~/.local/bin/quick-settings open pavucontrol",
         "on-click-right": "~/.local/bin/osd volume mute",
         "on-scroll-up": "~/.local/bin/osd volume up",
         "on-scroll-down": "~/.local/bin/osd volume down"
@@ -292,7 +296,8 @@
         "return-type": "json",
         "restart-interval": 60,
         "max-length": 28,
-        "on-click": "swaync-client --toggle-panel --skip-wait"
+        "on-click": "swaync-client --toggle-panel --skip-wait",
+        "on-click-right": "~/.local/bin/wifi menu"
     },
 
     "network": {

@@ -7,6 +7,8 @@
 #   osd mic mute
 #   osd mic status          açıksa çıkış kodu 0 (gösterge yok)
 #   osd brightness up|down
+#   osd brightness get      yüzde yazar (gösterge yok; hızlı ayarlar paneli)
+#   osd brightness set <n>  yüzdeye ayarlar, en az 1 (gösterge yok; paneldeki kaydırıcı)
 #
 # Ses: PipeWire (wpctl; Fedora) → PulseAudio (pactl) → FreeBSD'nin kendi mikseri (mixer).
 # Parlaklık: brightnessctl (Linux) ya da backlight (FreeBSD).
@@ -108,6 +110,26 @@ brightness() {  # şu anki parlaklık, yüzde
     fi
 }
 
+# Paneldeki parlaklık kaydırıcısı (swaync "slider"): sessizce okur / yazar. swaync'in kendi
+# backlight kaydırıcısı /sys istediği için FreeBSD'de çalışmıyor; bu ikisinde de çalışır.
+case "${1:-} ${2:-}" in
+    "brightness get")
+        brightness
+        exit ;;
+    "brightness set")
+        pct=${3:-}
+        pct=${pct%%[.,]*}                    # swaync değeri "40.0" gibi gönderebilir
+        case $pct in ''|*[!0-9]*) echo "osd brightness set <0-100>" >&2; exit 1 ;; esac
+        [ "$pct" -lt 1 ] && pct=1
+        [ "$pct" -gt 100 ] && pct=100
+        if command -v brightnessctl >/dev/null 2>&1; then
+            brightnessctl --quiet --class=backlight set "${pct}%"
+        else
+            backlight "$pct"
+        fi
+        exit ;;
+esac
+
 case "${1:-} ${2:-}" in
     "volume up"|"volume down"|"volume mute"|"mic mute"|"mic status") AUDIO=$(audio_backend) ;;
 esac
@@ -158,7 +180,7 @@ case "${1:-} ${2:-}" in
             backlight 1
         fi ;;
     *)
-        echo "Usage: osd volume up|down|mute · osd mic mute · osd brightness up|down" >&2
+        echo "Usage: osd volume up|down|mute · osd mic mute · osd brightness up|down|get|set <n>" >&2
         exit 1 ;;
 esac
 

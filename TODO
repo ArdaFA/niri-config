@@ -1,0 +1,7 @@
+
+The main new file is bin/.local/bin/wifi. I also changed bar-status, quick-settings, osd, launcher, the Waybar and swaync configs, install.sh (which now also installs pavucontrol and btop) and the README. I copied all of it into ~/dotfiles and linked the new script into ~/.local/bin.
+
+When you're back in niri:
+1. Run ~/.local/bin/session restart waybar.
+2. Restart swaync so the new slider appears.
+3. Try NET right-click, the panel's LCD slider and the Power saver button. These three are the ones I couldn't test live.

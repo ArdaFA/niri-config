@@ -1,0 +1,162 @@
+#!/bin/sh
+# wifi — Wi-Fi without NetworkManager (FreeBSD: wpa_supplicant, also inside wifibox).
+# On Linux nm-applet / nm-connection-editor do this; here the bar's NET (right click) and the
+# quick settings "Wi-Fi" button / "Network" menu use this script.
+#
+#   wifi menu        fuzzel list of nearby networks: pick one to connect (asks for the password
+#                    of a new network), or disconnect / turn Wi-Fi on
+#   wifi on | off    connect again / disconnect (stays off until "on")
+#   wifi state       exit code 0 while Wi-Fi is on (not disconnected by hand)
+#   wifi available   exit code 0 if wpa_supplicant's control socket can be reached
+#
+# wpa_supplicant'ın kontrol soketi: /var/run/wpa_supplicant/<arayüz>. wifibox bunu ana sisteme
+# aktarır (uds_passthru); soket wheel grubunda, bu yüzden root gerekmez.
+# Ekrana yazılan her şey İngilizce (arayüz kuralı); açıklamalar Türkçe.
+
+set -u
+
+CTRL_DIR=${WPA_CTRL_DIR:-/var/run/wpa_supplicant}
+
+iface() {  # p2p olmayan ilk soket
+    for s in "$CTRL_DIR"/*; do
+        [ -S "$s" ] || continue
+        case ${s##*/} in p2p-*) continue ;; esac
+        echo "${s##*/}"
+        return 0
+    done
+    return 1
+}
+
+IFACE=$(iface) || IFACE=""
+
+wpa() { wpa_cli -p "$CTRL_DIR" -i "$IFACE" "$@" 2>/dev/null; }
+
+note() { notify-send --app-name=Wi-Fi "$@" 2>/dev/null; }
+
+available() { [ -n "$IFACE" ] && command -v wpa_cli >/dev/null 2>&1 && wpa ping | grep -q PONG; }
+
+wpa_state() { wpa status | sed -n 's/^wpa_state=//p'; }
+
+is_on() {
+    case $(wpa_state) in
+        ''|DISCONNECTED|INTERFACE_DISABLED|INACTIVE) return 1 ;;
+        *) return 0 ;;
+    esac
+}
+
+# wpa_cli değer yazarken tırnaklı metin ister: "ad" (içindeki " ve \ kaçırılır).
+quote() { printf '"%s"' "$(printf '%s' "$1" | sed 's/[\\"]/\\&/g')"; }
+
+# Seçilen ağa bağlanınca öteki kayıtlı ağları yeniden aç: select_network hepsini kapatır,
+# açık kalırsa sonra (ör. başka bir yerde) otomatik bağlanmaz.
+reenable_later() {
+    (
+        for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+            sleep 1
+            [ "$(wpa_state)" = COMPLETED ] && break
+        done
+        wpa enable_network all >/dev/null
+        ssid=$(wpa status | sed -n 's/^ssid=//p')
+        if [ "$(wpa_state)" = COMPLETED ]; then
+            note "Connected" "$ssid"
+        else
+            note "Could not connect" "$1"
+        fi
+    ) >/dev/null 2>&1 &
+}
+
+menu() {
+    if ! available; then
+        note "Wi-Fi is not available" "wpa_supplicant's control socket was not found in $CTRL_DIR."
+        exit 0
+    fi
+    wpa scan >/dev/null
+    sleep 2
+    current=$(wpa status | sed -n 's/^ssid=//p')
+    [ "$(wpa_state)" = COMPLETED ] || current=""
+    known=$(wpa list_networks | tail -n +2)        # id <TAB> ssid <TAB> bssid <TAB> flags
+
+    # scan_results: bssid freq signal flags ssid → en güçlü sinyal başta, ad başına bir satır
+    list=$(wpa scan_results | tail -n +2 | awk -F'\t' '$5 != "" { print $3 "\t" $4 "\t" $5 }' \
+        | sort -t "$(printf '\t')" -k1,1nr | awk -F'\t' '!seen[$3]++')
+
+    tab=$(printf '\t')
+    entries=$(printf '%s\n' "$list" | while IFS="$tab" read -r sig flags ssid; do
+        [ -n "$ssid" ] || continue
+        pct=$(( (sig + 100) * 2 )); [ $pct -gt 100 ] && pct=100; [ $pct -lt 0 ] && pct=0
+        case $flags in *EAP*) sec=" 802.1X" ;; *WPA*|*RSN*|*SAE*) sec=" lock" ;; *) sec="" ;; esac
+        mark=" "
+        [ "$ssid" = "$current" ] && mark="*"
+        printf '%s %s  %s%%%s\n' "$mark" "$ssid" "$pct" "$sec"
+    done)
+
+    if is_on; then
+        extra="Disconnect"
+    else
+        extra="Turn Wi-Fi on"
+    fi
+    choice=$(printf '%s\n%s\n' "$entries" "$extra" | grep -v '^$' \
+        | fuzzel --dmenu --width 40 --lines 12 --prompt "Wi-Fi  ") || exit 0
+
+    case $choice in
+        Disconnect)      wpa disconnect >/dev/null; exit 0 ;;
+        "Turn Wi-Fi on") wpa reconnect >/dev/null; exit 0 ;;
+    esac
+
+    # "* Ad  73% lock" → Ad
+    ssid=$(printf '%s\n' "$choice" | sed -E -e 's/^. //' -e 's/  [0-9]+%( lock| 802\.1X)?$//')
+    flags=$(printf '%s\n' "$list" | awk -F'\t' -v s="$ssid" '$3 == s { print $2; exit }')
+    [ "$ssid" = "$current" ] && exit 0
+
+    id=$(printf '%s\n' "$known" | awk -F'\t' -v s="$ssid" '$2 == s { print $1; exit }')
+    if [ -n "$id" ]; then
+        wpa select_network "$id" >/dev/null
+        reenable_later "$ssid"
+        exit 0
+    fi
+
+    case $flags in
+        *EAP*)
+            note "Not supported here" "$ssid uses 802.1X (enterprise). Add it to wpa_supplicant.conf."
+            exit 0 ;;
+    esac
+
+    id=$(wpa add_network | tail -n 1)
+    case $id in ''|*[!0-9]*) note "Could not add the network" "$ssid"; exit 0 ;; esac
+    wpa set_network "$id" ssid "$(quote "$ssid")" >/dev/null
+    case $flags in
+        *WPA*|*RSN*|*SAE*)
+            pass=$(printf '' | fuzzel --dmenu --password --lines 0 --width 40 \
+                --prompt "Password for $ssid  ") || { wpa remove_network "$id" >/dev/null; exit 0; }
+            if [ ${#pass} -lt 8 ]; then
+                wpa remove_network "$id" >/dev/null
+                note "Password too short" "A WPA password has at least 8 characters."
+                exit 0
+            fi
+            case $flags in
+                *PSK*) wpa set_network "$id" psk "$(quote "$pass")" >/dev/null ;;
+                *)     # yalnızca WPA3 (SAE)
+                       wpa set_network "$id" key_mgmt SAE >/dev/null
+                       wpa set_network "$id" ieee80211w 2 >/dev/null
+                       wpa set_network "$id" sae_password "$(quote "$pass")" >/dev/null ;;
+            esac ;;
+        *)
+            wpa set_network "$id" key_mgmt NONE >/dev/null ;;
+    esac
+    wpa enable_network "$id" >/dev/null
+    wpa select_network "$id" >/dev/null
+    # Kalıcı olsun (wpa_supplicant.conf'ta update_config=1 varsa; yoksa bu oturumla sınırlı).
+    wpa save_config >/dev/null
+    reenable_later "$ssid"
+}
+
+case ${1:-} in
+    menu)      menu ;;
+    on)        available && wpa reconnect >/dev/null ;;
+    off)       available && wpa disconnect >/dev/null ;;
+    state)     available && is_on ;;
+    available) available ;;
+    *)
+        echo "Usage: wifi menu | on | off | state | available" >&2
+        exit 1 ;;
+esac

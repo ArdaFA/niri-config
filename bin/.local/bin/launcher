@@ -46,6 +46,7 @@ import json
 import math
 import operator
 import os
+import subprocess
 import re
 import shutil
 import sys
@@ -706,8 +707,27 @@ def run_async(argv, done=None, timeout=4000):
 
 
 def spawn(*argv):
-    """Uzun yaşayan programlar niri üzerinden başlar (bkz. dosyanın başı)."""
-    run_async(["niri", "msg", "action", "spawn", "--", *argv])
+    """Uzun yaşayan programlar niri üzerinden başlar (bkz. dosyanın başı). niri'nin IPC'si
+    cevap vermezse (FreeBSD'deki niri 26.04 paketinde IPC bozulabiliyor) program doğrudan,
+    bu süreçten kopuk başlatılır: yoksa Enter'a basınca hiçbir şey açılmıyordu."""
+    argv = [str(a) for a in argv]
+
+    def done(out):
+        if out is None:
+            debug("niri spawn failed; starting directly")
+            spawn_direct(argv)
+
+    run_async(["niri", "msg", "action", "spawn", "--", *argv], done)
+
+
+def spawn_direct(argv):
+    # sh arka plana atıp hemen çıkar: program init'e geçer, launcher yeniden başlasa da yaşar.
+    try:
+        subprocess.Popen(["sh", "-c", '"$@" </dev/null >/dev/null 2>&1 &', "sh", *argv],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True, cwd=os.path.expanduser("~")).wait()
+    except OSError as e:
+        debug("spawn failed:", e)
 
 
 def copy(text):
@@ -1836,6 +1856,11 @@ class Launcher:
                 ("record", "Screen recording", ("media-record-symbolic",), "record video capture screencast rec")):
             add(title, "Quick settings", icons, keywords,
                 lambda key=key: self.run_toggle(key), toggle=key)
+
+        # NetworkManager yoksa (FreeBSD) ağ listesi aramada görünmez; wifi scripti fuzzel ile seçtirir.
+        if not shutil.which("nmcli") and (BIN / "wifi").exists():
+            add("Wi-Fi networks", "Quick settings", ("network-wireless-symbolic",),
+                "wifi wireless network internet wlan connect ssid", lambda: spawn(BIN / "wifi", "menu"))
 
         for key, title, icons, keywords in (
                 ("lock", "Lock screen", ("system-lock-screen-symbolic",), "lock"),

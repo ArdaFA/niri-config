@@ -12,6 +12,8 @@
   session idle                   swayidle with the screen lock settings (the swayidle service)
   session polkit-agent           the first installed polkit agent (the niri-polkit service)
   session lock|logout|suspend|reboot|poweroff
+  session lid-close              FreeBSD: lock and suspend, unless an external monitor is on
+                                 (niri calls it; on Linux logind handles the lid, this does nothing)
 """
 # Not: Ekranda görünen metinler İngilizce; yorumlar Türkçe.
 #
@@ -61,6 +63,7 @@ POLKIT_AGENTS = (
     "/usr/libexec/kf6/polkit-kde-authentication-agent-1",            # Fedora (KDE Plasma)
     "/usr/lib/polkit-kde-authentication-agent-1",
     "/usr/libexec/polkit-kde-authentication-agent-1",
+    "/usr/local/lib/libexec/polkit-kde-authentication-agent-1",      # FreeBSD (KDE Plasma)
     "/usr/libexec/polkit-mate-authentication-agent-1",               # Fedora (mate-polkit)
     "/usr/lib/mate-polkit/polkit-mate-authentication-agent-1",
     "/usr/local/libexec/polkit-mate-authentication-agent-1",         # FreeBSD (mate-polkit)
@@ -760,6 +763,22 @@ def cmd_power(action):
         die(f"{action} failed: {err}")
 
 
+def enabled_outputs(reply):
+    """`niri msg -j outputs` cevabından açık (modu olan) ekranların adları."""
+    outputs = reply.get("Ok", {}).get("Outputs", {}) if isinstance(reply, dict) else {}
+    return [name for name, o in outputs.items() if o.get("current_mode") is not None]
+
+
+def cmd_lid_close():
+    if not FREEBSD:
+        return              # Linux: kapağı logind yönetiyor (HandleLidSwitch)
+    others = [n for n in enabled_outputs(niri_request("Outputs") or {})
+              if not n.startswith(("eDP", "LVDS", "DSI"))]
+    if others:
+        return              # harici monitörle çalışılıyor: uyuma
+    cmd_power("suspend")
+
+
 def cmd_selftest():
     import tempfile
     cases = []
@@ -813,6 +832,13 @@ def cmd_selftest():
         del os.environ["NIRI_SOCKET"]
     else:
         os.environ["NIRI_SOCKET"] = saved
+    reply = {"Ok": {"Outputs": {"eDP-1": {"current_mode": 0}, "HDMI-A-1": {"current_mode": None},
+                                "DP-2": {"current_mode": 3}}}}
+    cases += [
+        (enabled_outputs(reply), ["eDP-1", "DP-2"]),
+        (enabled_outputs({}), []),
+        (enabled_outputs({"Err": "x"}), []),
+    ]
     names = [s.name for s in make_services()]
     cases.append((names[:2], ["niri-polkit", "waybar"]))
     cases.append(("night-light" in names and "launcher" in names, True))
@@ -842,6 +868,8 @@ def main():
         cmd_polkit_agent()
     elif cmd == "selftest":
         cmd_selftest()
+    elif cmd == "lid-close":
+        cmd_lid_close()
     elif cmd in ("lock", "logout", "suspend", "reboot", "poweroff"):
         cmd_power(cmd)
     else:

@@ -33,6 +33,12 @@ include optional=true "~/.local/state/theme/niri.kdl"
 // `session` kendisi başlatır ve yönetir (bkz. README → Oturum nasıl başlıyor).
 spawn-sh-at-startup "exec ~/.local/bin/session daemon"
 
+// Kapak kapanınca: FreeBSD'de kilitle ve uyu (harici monitör açıksa uyumaz). Linux'ta kapağı
+// logind yönetir; bu komut orada hiçbir şey yapmaz.
+switch-events {
+    lid-close { spawn "sh" "-c" "exec ~/.local/bin/session lid-close"; }
+}
+
 // Uygulamalardan kendi başlık çubuklarını çizmemelerini iste (sade görünüm).
 prefer-no-csd
 

@@ -214,7 +214,8 @@
 
 /* Ses ve parlaklık kaydırıcıları */
 .widget-volume label,
-.widget-backlight label {
+.widget-backlight label,
+.widget-slider label {
   color: var(--qs-muted);
   min-width: 34px;
 }

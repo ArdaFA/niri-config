@@ -422,22 +422,29 @@ ekrana basar. Girişte kendiliğinden açılsın istersen `~/.profile`'ın sonun
 [ "$(tty)" = /dev/ttyv0 ] && ~/.local/bin/niri-start
 ```
 
-**Giriş ekranındaki (SDDM) "Niri" girişini şimdilik seçme.** niri paketi giriş ekranına bir
-**Niri** girişi ekliyor, ama o niri'yi tek başına (`niri --session`) açıyor: `niri-start`'ın
-yaptığı hazırlıklar ve kontroller olmadan. İlk gerçek kurulumda siyah ekranda kaldı; düzeltme
-sürüyor. Seçtiysen ve ekran siyahsa: güç düğmesine kısa bas (FreeBSD düzgünce kapanır), sonra
-giriş ekranının oturum menüsünden (sol alt) eski masaüstünü seç. niri'yi metin konsolundan
-(`Ctrl+Alt+F2`) `niri-start` ile aç.
+**Giriş ekranından (SDDM): "Niri (FreeBSD)" girişini seç.** `install.sh` (FreeBSD sistem
+ayarları adımı, root ile) giriş ekranına bu girişi ekler; `niri-start`'ı çalıştırır, yani metin
+konsolundan açmakla aynı: ConsoleKit oturumu, D-Bus ve saklanan günlük. niri paketinin kendi
+**Niri** girişini seçme: niri'yi tek başına (`niri --session`) açıyor; yönetici şifresi soran
+pencere çalışmaz ve niri'nin çıktısı her girişte silinen bir dosyaya gider.
+
+**niri 26.04 paketi FreeBSD'de çöküyor** (pencere açıp kapatınca, `transaction.rs:119 …
+AlreadyExists`): kullandığı calloop 0.14.4'teki bir hata; calloop 0.14.5'te düzeldi. Düzeltmeyi
+içeren bir niri paketi çıkana kadar niri'yi portun yamalarıyla ve calloop 0.14.5'le derleyip
+kur, paketi `pkg lock niri` ile kilitle. niri her kapandığında son çıktısı
+`~/.local/state/niri-session/niri-exit-*.log` dosyasına saklanır.
 
 **Fedora'dan farkları:**
 
 | Ne | FreeBSD'de |
 |---|---|
 | Servisler | systemd yok: niri açılınca `session daemon` başlatır (bkz. [Oturum nasıl başlıyor](#oturum-nasıl-başlıyor)) |
-| Ses | `mixer(8)`; PulseAudio kuruluysa o. Paneldeki `VOL` ve ses tuşları ikisiyle de çalışır |
-| Parlaklık | `backlight(8)`: paneldeki `LCD` ve parlaklık tuşları |
-| Ağ | Paneldeki `NET` (`route` + `ifconfig`, Wi-Fi'de ağın adı). Hızlı ayarlardaki Wi-Fi ve Bluetooth düğmeleri NetworkManager ve BlueZ ister; FreeBSD'de "not available" bildirimi verir |
-| Güç profili (`ECO`/`PERF`) | Yok (power-profiles-daemon yok) |
+| Ses | `mixer(8)`; PulseAudio kuruluysa o. Paneldeki `VOL`, ses tuşları ve pavucontrol (`VOL` orta tık, panelde Sound) ikisiyle de çalışır; üstüne gelince aygıtın adı |
+| Parlaklık | `backlight(8)`: paneldeki `LCD`, parlaklık tuşları ve hızlı ayarlardaki `LCD` kaydırıcısı (`osd brightness get/set`; swaync'in kendi kaydırıcısı `/sys` ister) |
+| Ağ | Paneldeki `NET` (`route` + `ifconfig`). Wi-Fi'de ağın adı ve sinyal gücü wpa_supplicant'ın kontrol soketinden okunur, wifibox'ta da (`/var/run/wpa_supplicant`). NetworkManager yerine `~/.local/bin/wifi`: `NET` sağ tık, panelde Settings → Network ve aramadaki "Wi-Fi networks" yakındaki ağları fuzzel'de listeler (yeni ağın şifresini sorar); hızlı ayarlardaki Wi-Fi düğmesi bağlantıyı keser / yeniden bağlar. Bluetooth düğmesi BlueZ ister; FreeBSD'de "not available" bildirimi verir |
+| Güç profili (`ECO`/`PERF`) | power-profiles-daemon yerine Intel Speed Shift'in enerji tercihi (`dev.hwpstate_intel.*.epp`: Performance 0, Balanced 50, Power saver 100). Hızlı ayarlardaki düğmeler ve `ECO`/`PERF` tıklaması aynı; yazmak için şifresiz `doas`/`sudo` gerekir (`wheel` grubu, `permit nopass :wheel`), yoksa bildirim çıkar |
+| Sistem izleyicisi | `CPU`/`MEM`/`TEMP` tıklaması GNOME System Monitor yerine terminalde btop (yoksa htop, top) |
+| VPN | `VPN` göstergesi rota üzerinden: NetBird (`wt0`), WireGuard, OpenVPN (`tun`), Tailscale exit node |
 | Kapat, yeniden başlat, uyku | `shutdown -p now`, `shutdown -r now`, `acpiconf -s 3` (uykudan önce ekran kilitlenir); `operator` grubu gerekir |
 | Uykuda kilit | swayidle FreeBSD'de logind'siz: başka yoldan uyuyunca (kapak, güç tuşu) kendiliğinden kilitlemez. Menüdeki **Suspend** önce kilitler; boşta kalınca kilit her zamanki gibi |
 | Güncellemeler (`UPD`) | `pkg upgrade -n` ile sayar; tıklayınca terminalde `pkg upgrade` |
@@ -553,6 +560,7 @@ niri config'i **canlı yenilenir**: kaydettiğin an uygulanır.
 | `bin/.local/bin/calendar-popup` | Saate tıklayınca açılan takvim (GTK3 + gtk-layer-shell) |
 | `bin/.local/bin/media-popup` | Medya başlığına tıklayınca açılan küçük kontrol kutusu (GTK3 + gtk-layer-shell) |
 | `bin/.local/bin/quick-settings` | Hızlı ayarlar panelindeki düğmelerin komutları (Wi-Fi, Bluetooth, güç profili, oturum…) |
+| `bin/.local/bin/wifi` | NetworkManager olmadan Wi-Fi (FreeBSD, wpa_supplicant / wifibox): ağ listesi, bağlan, aç/kapa |
 | `bin/.local/bin/bar-status` | Waybar'ın gerektiğinde görünen göstergeleri: MIC/CAM/SCR, MIC off, FAIL, CPU/MEM/TEMP, VPN, ECO/PERF |
 | `bin/.local/bin/awake` | Ekranı açık tutar (kafein): boşta kilit ve ekran kapatma durur |
 | `bin/.local/bin/night-light` | Gece ışığını açar/kapatır (`night-light.service`) |
@@ -1079,14 +1087,14 @@ Kayıtlar `~/Videos/Recordings/` içine (`.mp4`). Kayıt sürerken Waybar'ın sa
 | `REC 0:42` (kırmızı) | Ekran kaydı sürerken. Tıkla: durdur |
 | `MIC CAM SCR` (kırmızı) | Mikrofon / kamera / ekran paylaşımı kullanılırken. Üstüne gel: hangi uygulama |
 | `FAIL n` | Bir servis çöktüğünde. Üstüne gel: adları · tıkla: ayrıntılar (terminalde) |
-| `CPU` `MEM` `TEMP` | Yalnızca 15 sn boyunca yüksek kalırsa. Tıkla: GNOME System Monitor |
+| `CPU` `MEM` `TEMP` | Yalnızca 15 sn boyunca yüksek kalırsa. Tıkla: GNOME System Monitor (FreeBSD: btop) |
 | `MIC off` | Mikrofon sessizdeyken. Tıkla: aç |
 | `VOL` | Tıkla: hızlı ayarlar · orta tık: pavucontrol · sağ tık: sessiz · tekerlek: ses ±%5 |
 | `LCD` | Tıkla: hızlı ayarlar · tekerlek: parlaklık ±%5 (parlaklık tuşları gibi gösterge açar) |
-| `NET` | Tıkla: hızlı ayarlar · sağ tık: ağ bağlantıları penceresi |
+| `NET` | Tıkla: hızlı ayarlar · sağ tık: ağ bağlantıları penceresi (FreeBSD: ağ listesi, `wifi menu`) · üstüne gel: ağ, sinyal, IP |
 | `BAT` / `AC` | Tıkla: hızlı ayarlar |
 | `MSG` / `DND` / `QUIET` | `MSG`: geçmiş boş · `MSG •`: bildirim var · `DND`: Rahatsız Etme açık · `QUIET`: ekran paylaşılıyor, açılır bildirimler bekletiliyor. Tıkla: panel · sağ tık: Rahatsız Etme aç/kapa |
-| Tepsi | Wi-Fi (nm-applet), Bluetooth (blueman) ve diğer uygulamalar |
+| Tepsi | Wi-Fi (nm-applet), Bluetooth (blueman) ve diğer uygulamalar (FreeBSD'de nm-applet yok; ağ listesi `NET` sağ tıkta) |
 
 **Tepsi simgeleri ve açık temalar:** Tepsi simgeleri, KDE'de seçili simge temasından gelir
 (şu an Colloid). Colloid bu simgeleri sabit açık gri çiziyor; açık bir temada (rose-pine-dawn,
@@ -1217,13 +1225,13 @@ Panelde yukarıdan aşağıya:
 
 | Bölüm | Ne yapar |
 |---|---|
-| `Settings ▼` | All settings (ayarlar penceresi) · Displays (ayarlar penceresinin Displays sayfası) · Sound (pavucontrol) · Network (nm-connection-editor) · Bluetooth (blueman-manager) |
+| `Settings ▼` | All settings (ayarlar penceresi) · Displays (ayarlar penceresinin Displays sayfası) · Sound (pavucontrol) · Network (nm-connection-editor; FreeBSD: `wifi menu`) · Bluetooth (blueman-manager). Kurulu olmayan program bildirimle söylenir. |
 | `Lock` | Ekranı kilitler |
 | `Power ▼` | Log out · Restart · Shut down. fuzzel'de onay ister; listede ilk sıradaki `Cancel`, yani Enter'a hemen basmak iptal eder. |
-| Wi-Fi | Aç/kapa (`nmcli radio wifi`) |
+| Wi-Fi | Aç/kapa (`nmcli radio wifi`; NetworkManager yoksa wpa_supplicant: `wifi on/off`) |
 | Bluetooth | Aç/kapa (`bluetoothctl power`; rfkill ile kapatılmışsa önce onu kaldırır) |
 | Do not disturb | Açıkken bildirimler açılır pencerede görünmez, yalnızca panelde birikir. Waybar'da `DND`. |
-| Power saver / Performance | Güç profili (tuned-ppd üzerinden, şifre istemez). İkisi de kapalıysa Balanced. |
+| Power saver / Performance | Güç profili (tuned-ppd üzerinden, şifre istemez; FreeBSD: Intel EPP). İkisi de kapalıysa Balanced. |
 | Auto layout | AUTO ↔ FREE, `Super+T` ile aynı (bkz. [Otomatik düzen](#otomatik-düzen-auto--free)) |
 | Microphone | Mikrofonu sessize al / aç. Sessizken Waybar'da `MIC off`. |
 | Night light | Ekran renklerini sıcak tona çeker (wlsunset, 4000 K). Açıkken gün içinde de sıcak kalır; oturumdan çıkınca kapanır. Waybar'da `NIGHT`. wlsunset kurulu değilse kurulum komutunu bildirimle söyler. |

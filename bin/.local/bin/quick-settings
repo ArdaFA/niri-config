@@ -11,6 +11,10 @@
 #       record: ekran kaydı (screen-record; panel kapanınca başlar, kendisi kayda girmesin).
 #   quick-settings screenshot | edit-shot      paneli kapatıp alan seçtirir / son görüntüyü düzenler
 #   quick-settings open <program> [argüman…]     paneli kapatıp programı niri üzerinden açar
+#       (program yoksa FreeBSD karşılığı: nm-connection-editor → wifi menu,
+#        gnome-system-monitor → terminalde btop/htop/top; o da yoksa bildirim)
+#   quick-settings profile [performance|balanced|power-saver]   güç profilini yazar / değiştirir
+#       FreeBSD'de power-profiles-daemon yerine Intel Speed Shift (EPP).
 #   quick-settings lock | logout | reboot | poweroff
 #       Oturum. Çıkış / yeniden başlat / kapat önce fuzzel ile onay ister.
 #
@@ -32,12 +36,51 @@ close_panel() {
     swaync-client --close-panel --skip-wait >/dev/null 2>&1
 }
 
+# FreeBSD: power-profiles-daemon yok. Intel Speed Shift'in enerji tercihi (EPP, 0 = en hızlı,
+# 100 = en tasarruflu) aynı işi görür: performance 0, balanced 50, power-saver 100 — Linux'ta
+# power-profiles-daemon'ın intel_pstate'e yazdığı değerlerle aynı. Yazmak root ister:
+# doas/sudo şifresiz izin veriyorsa (-n) çalışır, vermiyorsa bildirim çıkar.
+epp_nodes() { sysctl -N dev.hwpstate_intel 2>/dev/null | grep '\.epp$'; }
+
+epp_profile() {  # çekirdeklerin ortanca değerinden profil adı
+    nodes=$(epp_nodes)
+    [ -n "$nodes" ] || return 1
+    # shellcheck disable=SC2086
+    v=$(sysctl -n $nodes | sort -n | awk '{ a[NR] = $1 } END { print a[int((NR + 1) / 2)] }')
+    if [ "$v" -le 20 ]; then echo performance
+    elif [ "$v" -ge 80 ]; then echo power-saver
+    else echo balanced
+    fi
+}
+
+as_root() {
+    if command -v doas >/dev/null 2>&1 && doas -n true 2>/dev/null; then doas -n "$@"
+    elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then sudo -n "$@"
+    else return 1
+    fi
+}
+
 profile() {
+    if [ "$(uname -s)" = FreeBSD ]; then
+        epp_profile
+        return
+    fi
     command -v busctl >/dev/null 2>&1 || return 1
     busctl --system get-property $PP /net/hadess/PowerProfiles $PP ActiveProfile 2>/dev/null | cut -d'"' -f2
 }
 
 set_profile() {
+    if [ "$(uname -s)" = FreeBSD ]; then
+        case $1 in performance) v=0 ;; power-saver) v=100 ;; *) v=50 ;; esac
+        set --
+        for n in $(epp_nodes); do set -- "$@" "$n=$v"; done
+        if ! as_root sysctl "$@" >/dev/null; then
+            notify-send --app-name="Quick settings" "Power profile not changed" \
+                "Changing it needs root without a password prompt (doas or sudo)." 2>/dev/null
+            return 1
+        fi
+        return
+    fi
     busctl --system set-property $PP /net/hadess/PowerProfiles $PP ActiveProfile s "$1"
 }
 
@@ -60,9 +103,18 @@ item=${1:-}
 [ $# -gt 0 ] && shift
 
 case "$item ${1:-}" in
-    "wifi status")        bool [ "$(nmcli radio wifi 2>/dev/null)" = enabled ] ;;
-    "wifi ")              command -v nmcli >/dev/null 2>&1 || unavailable "Wi-Fi switch" NetworkManager
-                          if on; then nmcli radio wifi on; else nmcli radio wifi off; fi ;;
+    # NetworkManager yoksa (FreeBSD) wpa_supplicant üzerinden: wifi scripti.
+    "wifi status")        if command -v nmcli >/dev/null 2>&1; then
+                              bool [ "$(nmcli radio wifi 2>/dev/null)" = enabled ]
+                          else
+                              bool "$BIN/wifi" state
+                          fi ;;
+    "wifi ")              if command -v nmcli >/dev/null 2>&1; then
+                              if on; then nmcli radio wifi on; else nmcli radio wifi off; fi
+                          else
+                              "$BIN/wifi" available || unavailable "Wi-Fi switch" "NetworkManager or wpa_supplicant"
+                              if on; then "$BIN/wifi" on; else "$BIN/wifi" off; fi
+                          fi ;;
 
     "bluetooth status")   bool bt_powered ;;
     "bluetooth ")
@@ -87,8 +139,10 @@ case "$item ${1:-}" in
     "power-saver status") bool [ "$(profile)" = power-saver ] ;;
     "performance status") bool [ "$(profile)" = performance ] ;;
     "power-saver "|"performance ")
-        profile >/dev/null || unavailable "Power profile" power-profiles-daemon
+        profile >/dev/null || unavailable "Power profile" "power-profiles-daemon (FreeBSD: Intel Speed Shift)"
         if on; then set_profile "$item"; else set_profile balanced; fi ;;
+    "profile ")           profile ;;                       # bar-status (FreeBSD) için
+    "profile "*)          set_profile "$1" ;;
 
     "mic status")         bool "$BIN/osd" mic status ;;
     "mic ")               # Düğme açık = mikrofon açık. Durum farklıysa çevir (osd ses sistemini seçer).
@@ -122,6 +176,21 @@ case "$item ${1:-}" in
 
     "open "*)
         close_panel
+        if ! command -v "$1" >/dev/null 2>&1; then
+            # FreeBSD karşılıkları: NetworkManager yerine wpa_supplicant (wifi menüsü),
+            # GNOME Sistem İzleyicisi yerine terminalde btop / htop / top.
+            case $1 in
+                nm-connection-editor)
+                    "$BIN/wifi" available && exec "$BIN/wifi" menu
+                    unavailable "Network settings" "NetworkManager or wpa_supplicant" ;;
+                gnome-system-monitor)
+                    for t in btop htop top; do
+                        command -v $t >/dev/null 2>&1 && exec niri msg action spawn -- foot --title "System monitor" $t
+                    done ;;
+                blueman-manager) unavailable "Bluetooth settings" "BlueZ (blueman)" ;;
+                *)               unavailable "$1" "$1" ;;
+            esac
+        fi
         niri msg action spawn -- "$@" ;;
 
     "lock ")

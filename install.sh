@@ -228,12 +228,13 @@ python3-gobject python3-pillow gtk-layer-shell"
 
 # FreeBSD: hepsi resmi pkg deposundan (quarterly ve latest). Python modülleri sürüm önekiyle
 # gelir (py312-…); önek kurulumda python3'ten okunur. Departure Mono, Monaspace ve wallust
-# FreeBSD'de hazır paket. Ses: FreeBSD'nin kendi mikseri (PipeWire gerekmez).
+# FreeBSD'de hazır paket. Ses: PulseAudio ya da FreeBSD'nin kendi mikseri (PipeWire gerekmez);
+# pavucontrol ses ayarları penceresi (VOL orta tık, paneldeki Sound), btop sistem izleyicisi.
 FREEBSD_PACKAGES="niri xwayland-satellite xwayland foot alacritty stow
 waybar fuzzel swaync mako swaylock swayidle swaybg wl-clipboard libnotify playerctl
 python3 gtk3 gtk-layer-shell adwaita-icon-theme
 jetbrains-mono plex-ttf hack-font departure-mono monaspace
-wlsunset swappy wf-recorder slurp libqalculate jq wallust
+wlsunset swappy wf-recorder slurp libqalculate jq wallust pavucontrol btop
 xdg-desktop-portal-gtk xdg-utils xdg-user-dirs freedesktop-sound-theme
 seatd dbus drm-kmod upower bash curl git"
 FREEBSD_PY_MODULES="pygobject pillow"
@@ -497,6 +498,17 @@ $2"; }
         add "add $user to the 'operator' group (shut down, restart and suspend from the desktop)" \
             "pw groupmod operator -m $user" ;; esac
 
+    # Giriş ekranı (SDDM) varsa: niri-start'ı açan bir "Niri (FreeBSD)" girişi. Paketin "Niri"
+    # girişi niri'yi tek başına açıyor (ConsoleKit yok: yetki pencereleri çalışmaz; niri'nin
+    # çıktısı her girişte silinen bir dosyaya gider). Giriş, kullanıcının niri-start'ını çalıştırır.
+    sessions=/usr/local/share/wayland-sessions
+    wrapper=/usr/local/bin/niri-freebsd-session
+    if [ -d "$sessions" ] && command -v sddm >/dev/null 2>&1 \
+            && ! grep -qs "^Exec=$wrapper\$" "$sessions/niri-freebsd.desktop"; then
+        add "add a 'Niri (FreeBSD)' entry to the login screen (SDDM) that starts niri like niri-start" \
+            "printf '%s\\n' '#!/bin/sh' '# install.sh (dotfiles): SDDM -> niri-start (ConsoleKit, D-Bus, kept log)' '[ -x \"\$HOME/.local/bin/niri-start\" ] && exec \"\$HOME/.local/bin/niri-start\"' 'exec ck-launch-session -- dbus-run-session -- niri --session' > $wrapper && chmod 755 $wrapper && printf '%s\\n' '[Desktop Entry]' 'Name=Niri (FreeBSD)' 'Comment=niri with ConsoleKit, D-Bus and a kept log (dotfiles)' 'Exec=$wrapper' 'Type=Application' 'DesktopNames=niri' > $sessions/niri-freebsd.desktop"
+    fi
+
     if [ -z "$todo" ]; then
         info "Everything is set up."
         return 0
@@ -648,6 +660,18 @@ make_niri_local() {
         } >> "$NIRI_LOCAL"
         info "Keyboard layout: $kb"
     fi
+    # FreeBSD'de sistemin varsayılan imleç teması yok (icons/default); niri "no default icon"
+    # der ve uygulamalar farklı imleçler gösterir. adwaita-icon-theme paket listesinde.
+    if [ "$(uname -s)" = FreeBSD ] && [ ! -e /usr/local/share/icons/default/index.theme ] \
+            && [ -d /usr/local/share/icons/Adwaita/cursors ]; then
+        {
+            echo ""
+            echo "// İmleç teması: FreeBSD'de sistemin varsayılan teması yok (install.sh)."
+            echo "cursor {"
+            echo "    xcursor-theme \"Adwaita\""
+            echo "}"
+        } >> "$NIRI_LOCAL"
+    fi
     info "Created (screen scale, keyboard layout, cursor theme). Edit it any time; git pull won't touch it."
 }
 
@@ -720,8 +744,8 @@ finish() {
             [ "${NEED_RELOGIN:-0}" = 1 ] && info "${B}Log out and back in first${R} (new group memberships)."
             info "Start niri from the text console: ${B}~/.local/bin/niri-start${R}"
             info "It checks seatd, the graphics driver and your groups, and tells you what is missing."
-            info "Don't pick 'Niri' on a login screen (SDDM) yet: it starts niri without these steps"
-            info "and can leave you at a black screen. Use niri-start from a text console (Ctrl+Alt+F2)." ;;
+            info "On a login screen (SDDM) pick ${B}Niri (FreeBSD)${R}: it runs niri-start. Not plain 'Niri':"
+            info "that one starts niri without ConsoleKit (no password prompts) and loses its log." ;;
         *)
             info "Start niri with your display manager (Niri session) or from a text console:"
             info "~/.local/bin/niri-start" ;;
