@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""force-quit — quit the app of the focused window, even when it is frozen.
+
+  force-quit            ask first (fuzzel), then quit it (Super+Ctrl+Q)
+  force-quit selftest   check the rules, change nothing
+
+Super+Q asks the window to close; a frozen app never answers. This ends the
+program itself: first politely (SIGTERM, it may still save its tabs), and if it
+is still there after 2 seconds, for good (SIGKILL). Every window of that
+program closes, e.g. all Brave windows.
+"""
+# Not: Kullanıcıya görünen metinler İngilizce; yorumlar Türkçe.
+#
+# Neden: 6 Aralık 2026'da Brave'in sekme süreçleri bellek yetmeyince (OOM) öldü, ana pencere
+# donup kaldı; Super+Q (close-window) donmuş uygulamaya yalnızca "kapan" der, kapatamaz.
+# niri her pencerenin sahibi sürecin PID'ini bilir (Flatpak'te de ana makinedeki PID).
+#
+# X11 pencereleri: niri'deki PID xwayland-satellite'ın olur, onu öldürmek BÜTÜN X11
+# uygulamalarını kapatır → reddedilir. niri'nin kendisi de öyle.
+# ps -o comm= Linux'ta 15 harfe kısaltır ("xwayland-satell"), FreeBSD'de 19; ikisinde de çalışır.
+
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+
+GRACE = 2.0                     # SIGTERM'den sonra beklenen süre (saniye)
+NEVER = ("niri", "xwayland-satell", "Xwayland", "systemd", "init")
+
+
+class Error(Exception):
+    pass
+
+
+def notify(msg):
+    subprocess.run(["notify-send", "-a", "Force quit", "-t", "4000", "Force quit", msg],
+                   stderr=subprocess.DEVNULL, check=False)
+
+
+def niri_json(*args):
+    try:
+        out = subprocess.run(["niri", "msg", "--json", *args],
+                             capture_output=True, text=True, timeout=5)
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        raise Error("cannot reach niri")
+    if out.returncode != 0:
+        raise Error("cannot reach niri (is this a niri session?)")
+    return json.loads(out.stdout)
+
+
+def ps(pid, field):
+    """ps'in tek alanı; süreç yoksa "". Linux ve FreeBSD'de aynı."""
+    out = subprocess.run(["ps", "-o", f"{field}=", "-p", str(pid)],
+                         capture_output=True, text=True)
+    return out.stdout.strip() if out.returncode == 0 else ""
+
+
+def alive(pid):
+    """Zombi (Z) ölü sayılır: süreç bitti, ebeveyni henüz toplamadı."""
+    stat = ps(pid, "stat")
+    return bool(stat) and not stat.startswith("Z")
+
+
+def refusal(pid, comm):
+    """Bu süreç öldürülmemeli mi? Neden (İngilizce) ya da None."""
+    if not pid or pid <= 1:
+        return "Can't tell which program owns this window."
+    if pid == os.getpid():
+        return "That is this tool itself."
+    if comm.startswith(("xwayland-satell", "Xwayland")):
+        return "This is an X11 window: force quit would close every X11 app. Use Super+Q."
+    if comm in NEVER:
+        return f"Refusing to end {comm}."
+    return None
+
+
+def menu_rows(app, count):
+    many = f" ({count} windows)" if count > 1 else ""
+    return [f"Force quit {app}{many}", "Cancel"]
+
+
+def confirm(app, title, count):
+    rows = menu_rows(app, count)
+    try:
+        result = subprocess.run(
+            ["fuzzel", "--dmenu", "--index", "--no-sort", f"--lines={len(rows)}", "--width=40",
+             "--prompt=force quit ❯ ", f"--placeholder={title[:60]}"],
+            input="\n".join(rows) + "\n", capture_output=True, text=True)
+    except FileNotFoundError:
+        raise Error("fuzzel is not installed")
+    return result.returncode == 0 and result.stdout.strip() == "0"
+
+
+def end(pid, comm):
+    """SIGTERM, GRACE kadar bekle, hâlâ duruyorsa SIGKILL. Bitti mi?"""
+    for sig, wait in ((signal.SIGTERM, GRACE), (signal.SIGKILL, 1.0)):
+        if ps(pid, "comm") != comm:          # bu arada bitti (ya da PID başkasına geçti)
+            return True
+        try:
+            os.kill(pid, sig)
+        except ProcessLookupError:
+            return True
+        deadline = time.monotonic() + wait
+        while time.monotonic() < deadline:
+            if not alive(pid):
+                return True
+            time.sleep(0.1)
+    return not alive(pid)
+
+
+def cmd_run():
+    win = niri_json("focused-window")
+    if not win:
+        raise Error("no window is focused")
+    pid = win.get("pid") or 0
+    comm = ps(pid, "comm") if pid > 0 else ""
+    why = refusal(pid, comm)
+    if why:
+        raise Error(why)
+    app = win.get("app_id") or comm
+    count = sum(1 for w in niri_json("windows") if w.get("pid") == pid)
+    if not confirm(app, win.get("title") or app, count):
+        return
+    if not end(pid, comm):
+        raise Error(f"{app} did not quit (it may be stuck in the kernel; try again or log out)")
+
+
+def cmd_selftest():
+    fails = []
+
+    def check(name, got, want):
+        if got != want:
+            fails.append(f"{name}: got {got!r}, want {want!r}")
+
+    check("no pid", refusal(0, "") is not None, True)
+    check("pid 1", refusal(1, "systemd") is not None, True)
+    check("satellite (Linux, 15 chars)", refusal(500, "xwayland-satell") is not None, True)
+    check("satellite (FreeBSD)", refusal(500, "xwayland-satellite") is not None, True)
+    check("Xwayland", refusal(500, "Xwayland") is not None, True)
+    check("niri", refusal(500, "niri") is not None, True)
+    check("self", refusal(os.getpid(), "python3") is not None, True)
+    check("brave", refusal(500, "brave"), None)
+    check("one window", menu_rows("brave-browser", 1), ["Force quit brave-browser", "Cancel"])
+    check("two windows", menu_rows("brave-browser", 2)[0], "Force quit brave-browser (2 windows)")
+    check("own process alive", alive(os.getpid()), True)
+    for f in fails:
+        print("FAIL", f, file=sys.stderr)
+    return 1 if fails else 0
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else "run"
+    if cmd in ("-h", "--help", "help"):
+        print(__doc__.strip())
+        return 0
+    if cmd == "selftest":
+        return cmd_selftest()
+    if cmd != "run":
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    try:
+        cmd_run()
+    except Error as e:
+        msg = str(e)
+        notify(msg[0].upper() + msg[1:])
+        print(f"force-quit: {msg}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

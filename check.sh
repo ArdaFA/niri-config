@@ -249,6 +249,7 @@ check "launcher search"   python3 -I "$DOTFILES/bin/.local/bin/launcher" selftes
 check "clipboard history" python3 -I "$DOTFILES/bin/.local/bin/clipboard" selftest
 check "screenshots"       python3 -I "$DOTFILES/bin/.local/bin/screenshot" selftest
 check "device notify"     python3 -I "$DOTFILES/bin/.local/bin/device-notify" selftest
+check "force quit rules"  python3 -I "$DOTFILES/bin/.local/bin/force-quit" selftest
 check "session services"  python3 -I "$DOTFILES/bin/.local/bin/session" selftest
 check_if desktop-file-validate "desktop entries" desktop-file-validate "$DOTFILES"/bin/.local/share/applications/*.desktop
 check "presets"           presets

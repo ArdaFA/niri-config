@@ -77,12 +77,19 @@ Eski masaüstüne dönmek için aynı menüden **Plasma**'yı (ya da **GNOME**'u
 | `Print` | ekran görüntüsü (alan seç): panoya kopyalanır, diske yazılmaz; bildirimdeki **Save** kaydeder |
 | `Super+S` | ayarlar: duvar kağıdı, renkler, monitör, gece ışığı, touchpad, klavye (Türkçe harfler), **kısayollar** (gör, değiştir, kendi kısayolunu ekle), kilit süresi, varsayılan uygulamalar |
 | `Super+Q` | pencereyi kapat |
+| `Super+Ctrl+Q` | donmuş uygulamayı zorla kapat (önce sorar) |
 | `Super+?` (Almanca `Super+Shift+ß`, Türkçe Q `Super+Shift+*`, ABD `Super+Shift+/`) | ekranda kısa kısayol listesi |
 | `Alt+Space` → `shortcuts` (ya da `kısayollar`) | **bütün** kısayollar, aranabilir pencere |
 | `Super+Shift+E` | oturumu kapat |
 
 **KDE içinde pencere olarak denemek:** Konsole'da `niri` yaz. Bu modda Mod tuşu **Alt**'tır.
 Waybar, swaync gibi servisler bu modda başlamaz: onları yalnızca gerçek oturum açar.
+
+### Yenilikler (7 Aralık 2026)
+
+| Ne | Nasıl kullanılır | Bölüm |
+|---|---|---|
+| **Donmuş uygulamayı zorla kapat** | `Super+Ctrl+Q`: odaktaki pencerenin programını bitirir. `Super+Q` donmuş bir uygulamayı kapatamaz (yalnızca "kapan" der, cevap gelmez). Önce sorar (`Enter` kapatır, `Esc` vazgeçer), sonra programa kapanmasını söyler; 2 saniyede kapanmazsa zorla bitirir. O programın **bütün** pencereleri kapanır (ör. bütün Brave pencereleri; Brave açılınca sekmeleri geri getirir). X11 uygulamalarında çalışmaz, çünkü hepsi tek süreçten geçer. | [Genel](#genel) |
 
 ### Yenilikler (4 Aralık 2026)
 
@@ -993,6 +1000,7 @@ elle `niri/.config/niri/binds.kdl`. İkisi de kaydettiğin an geçerli olur.
 | `Super+Shift+T` | Renk teması seç: presetler ve `wallpapers/` içindeki resimler (resim seçilirse renkler ondan üretilir). Yazarak ara, ör. `light` ya da `wallpaper`. |
 | `Alt+Tab` / `Alt+Shift+Tab` | Son kullanılan pencereler arasında geçiş (niri). Seçili pencerenin vurgusu temanın rengini alır. `` Alt+` `` aynı uygulamanın pencereleri. |
 | `Super+Q` | Pencereyi kapat |
+| `Super+Ctrl+Q` | Donmuş uygulamayı zorla kapat: önce sorar, sonra programı bitirir (bütün pencereleriyle). X11 uygulamalarında çalışmaz. |
 | `Super+O` | Genel bakış (overview). Sol üst köşeye fareyle gitmek de açar. |
 | `Super+?` | Kısayol listesi (Almanca `Super+Shift+ß`, Türkçe Q `Super+Shift+*`, ABD `Super+Shift+/`) |
 | `Super+Alt+L` | Ekranı kilitle |

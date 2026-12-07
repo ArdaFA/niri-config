@@ -415,6 +415,7 @@ SYNONYMS = {
     "brightness": "parlaklik",
     "notification": "bildirim",
     "close": "kapat quit",
+    "frozen": "kill donmus dondu zorla kapat hang not responding",
     "move": "tasi",
     "focus": "odak git switch",
     "lock": "kilit",

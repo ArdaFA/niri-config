@@ -31,6 +31,9 @@ binds {
     Mod+Shift+T hotkey-overlay-title="Pick a color theme" { spawn-sh "~/.local/bin/theme pick"; }
     Mod+Alt+L hotkey-overlay-title="Lock screen" { spawn-sh "~/.local/bin/lock-screen"; }
     Mod+Q repeat=false hotkey-overlay-title="Close window" { close-window; }
+    // Donmuş uygulama Super+Q'ya cevap vermez: bu programın kendisini bitirir (önce sorar,
+    // SIGTERM, 2 sn sonra SIGKILL). O programın bütün pencereleri kapanır. bin/.local/bin/force-quit
+    Mod+Ctrl+Q repeat=false hotkey-overlay-title="Force quit a frozen app" { spawn-sh "~/.local/bin/force-quit"; }
     Mod+O repeat=false hotkey-overlay-title="Overview" { toggle-overview; }
     Mod+Shift+E hotkey-overlay-title="Log out" { quit; }
     Mod+Shift+P hotkey-overlay-title="Turn off monitors" { power-off-monitors; }
