@@ -1,0 +1,159 @@
+#!/bin/sh
+# terminal — niri oturumunun varsayılan terminalini açar (Settings → Default apps → Terminal).
+#
+#   terminal                                    yeni bir terminal penceresi (Super+Enter)
+#   terminal [--title BAŞLIK] [--hold] -- KOMUT [ARG…]
+#                                               komutu terminalde çalıştırır; --hold: komut
+#                                               bitince pencere Enter'a basılana kadar açık kalır
+#   terminal --which                            seçili terminalin .desktop kimliği (Settings okur)
+#
+# Arama, dock, paneldeki UPD ve "Failed units" terminali bununla açar.
+#
+# Seçim ~/.config/niri-xdg-terminals.list'te, xdg-terminal-exec'in biçiminde: satır başına bir
+# .desktop kimliği, kurulu olan ilki kullanılır. xdg-terminal-exec paketi kuruluysa GLib de
+# (GTK uygulamaları Terminal=true bir programı, ör. nvim'i açarken) aynı dosyayı okur. KDE
+# uygulamaları KDE'nin kendi terminal seçimini kullanır; ona dokunulmaz.
+# Seçim yoksa ya da seçilen terminal artık kurulu değilse: Alacritty, sonra foot.
+#
+# Komutun nasıl verileceği terminale göre değişir (alacritty -e, ptyxis --, foot doğrudan).
+# .desktop dosyasında X-TerminalArgExec / X-TerminalArgTitle varsa onlar geçerli
+# (xdg-terminal-exec kuralı), yoksa aşağıdaki tablo; ikisinde de yoksa -e, başlık verilmez.
+
+LIST="${XDG_CONFIG_HOME:-$HOME/.config}/niri-xdg-terminals.list"
+FALLBACK="Alacritty.desktop foot.desktop"
+# Pencere açmayanlar: foot-server arka planda sunucu başlatır; footclient o sunucu yoksa açılmaz.
+SKIP="foot-server.desktop footclient.desktop"
+
+# read_entry FILE: [Desktop Entry] bölümünden gerekenleri değişkenlere okur (tek awk).
+#   hidden, tryexec, exe; arg_exec / arg_title + has_arg_exec / has_arg_title (anahtar var mı;
+#   boş değer "hiçbir şey verme" demek).
+read_entry() {
+    hidden= tryexec= exe= arg_exec= arg_title= has_arg_exec= has_arg_title=
+    eval "$(awk '
+        BEGIN {
+            name["Hidden"] = "hidden"; name["TryExec"] = "tryexec"; name["Exec"] = "exe"
+            name["X-TerminalArgExec"] = "arg_exec"; name["X-TerminalArgTitle"] = "arg_title"
+        }
+        /^\[/ { group = $0; next }
+        group != "[Desktop Entry]" || !/=/ { next }
+        {
+            key = $0; sub(/[ \t]*=.*/, "", key)
+            if (!(key in name) || seen[key]++) next
+            value = $0; sub(/^[^=]*=[ \t]*/, "", value)
+            gsub(/\047/, "\047\\\047\047", value)
+            printf "%s=\047%s\047\n", name[key], value
+            if (key ~ /^X-/) printf "has_%s=1\n", name[key]
+        }' "$1")"
+}
+
+# desktop_file ID: kimliğin dosyası (XDG_DATA_HOME önce, sonra XDG_DATA_DIRS sırasıyla).
+desktop_file() {
+    dirs="${XDG_DATA_HOME:-$HOME/.local/share}:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+    old_ifs=$IFS; IFS=:
+    for dir in $dirs; do
+        if [ -f "$dir/applications/$1" ]; then
+            IFS=$old_ifs; printf '%s\n' "$dir/applications/$1"; return 0
+        fi
+    done
+    IFS=$old_ifs
+    return 1
+}
+
+# usable ID: dosya var, silinmiş (Hidden) değil, programı kurulu → dosyanın yolunu yazar.
+usable() {
+    case " $SKIP " in *" $1 "*) return 1 ;; esac
+    file=$(desktop_file "$1") || return 1
+    read_entry "$file"
+    [ "$hidden" = true ] && return 1
+    [ -n "$tryexec" ] && ! command -v "$tryexec" >/dev/null 2>&1 && return 1
+    set -f; set -- $exe; set +f
+    [ $# -gt 0 ] && command -v "$1" >/dev/null 2>&1 || return 1
+    printf '%s\n' "$file"
+}
+
+# choose: kullanılacak terminalin kimliği ve dosyası ("ID FILE"). Listedeki "kimlik:eylem"
+# biçiminin eylemi yok sayılır; "/" ile başlayan satırlar xdg-terminal-exec'in yönergeleri.
+choose() {
+    ids=
+    if [ -r "$LIST" ]; then
+        ids=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' -e 's/:.*//' -e '/^\//d' -e '/^$/d' "$LIST")
+    fi
+    for id in $ids $FALLBACK; do
+        file=$(usable "$id") && { printf '%s %s\n' "$id" "$file"; return 0; }
+    done
+    return 1
+}
+
+title= hold=
+while [ $# -gt 0 ]; do
+    case $1 in
+        --which) c=$(choose) || exit 1; printf '%s\n' "${c%% *}"; exit 0 ;;
+        --title) [ $# -ge 2 ] || { echo "terminal: --title needs a value" >&2; exit 2; }
+                 title=$2; shift 2 ;;
+        --title=*) title=${1#--title=}; shift ;;
+        --hold) hold=1; shift ;;
+        --) shift; break ;;
+        -h|--help) sed -n '2,8s/^# \{0,1\}//p' "$0"; exit 0 ;;
+        *) echo "terminal: unknown option $1 (a command goes after --)" >&2; exit 2 ;;
+    esac
+done
+
+if ! c=$(choose); then
+    msg="No terminal found. Install one, then pick it in Settings → Default apps → Terminal."
+    echo "terminal: $msg" >&2
+    command -v notify-send >/dev/null 2>&1 && notify-send -a Terminal "Terminal" "$msg"
+    exit 1
+fi
+read_entry "${c#* }"
+
+# Exec'in alan kodları (%f %U …) atılır; tırnaklı Exec satırı desteklenmez (terminallerde yok).
+exe=$(printf '%s\n' "$exe" | sed -e 's/%[a-zA-Z]//g' -e 's/%%/%/g')
+case ${exe%% *} in
+    */*) name=${exe%% *}; name=${name##*/} ;;
+    *)   name=${exe%% *} ;;
+esac
+new_window=
+case $name in
+    foot)           exec_arg=      title_arg=--title= ;;
+    alacritty)      exec_arg=-e    title_arg=--title ;;
+    kitty)          exec_arg=      title_arg=--title ;;
+    ptyxis)         exec_arg=--    title_arg=--title  new_window=--new-window ;;
+    gnome-terminal) exec_arg=--    title_arg= ;;
+    kgx)            exec_arg=--    title_arg= ;;
+    konsole)        exec_arg=-e    title_arg= ;;
+    wezterm)        exec_arg=--    title_arg= ;;
+    ghostty)        exec_arg=-e    title_arg=--title= ;;
+    xfce4-terminal) exec_arg=-x    title_arg=--title= ;;
+    mate-terminal)  exec_arg=-x    title_arg=--title= ;;
+    xterm|uxterm)   exec_arg=-e    title_arg=-T ;;
+    *)              exec_arg=-e    title_arg= ;;
+esac
+[ -n "$has_arg_exec" ] && exec_arg=$arg_exec
+[ -n "$has_arg_title" ] && title_arg=$arg_title
+
+if [ $# -gt 0 ] && [ -n "$hold" ]; then
+    set -- sh -c '"$@"; printf "\nPress Enter to close."; read -r _' sh "$@"
+fi
+# Kullanıcının komutunu sona saklayıp terminalin komut satırını önüne kurar: önce Exec'in
+# sözcükleri, sonra başlık, sonra (varsa) komut ayracı.
+n=$#
+set -f
+for word in $exe; do set -- "$@" "$word"; done
+set +f
+if [ -n "$title" ] && [ -n "$title_arg" ]; then
+    case $title_arg in
+        *=) set -- "$@" "$title_arg$title" ;;
+        *)  set -- "$@" "$title_arg" "$title" ;;
+    esac
+fi
+if [ "$n" -gt 0 ]; then
+    [ -n "$exec_arg" ] && set -- "$@" "$exec_arg"
+elif [ -n "$new_window" ]; then
+    set -- "$@" "$new_window"
+fi
+# Baştaki n öğeyi (kullanıcının komutu) sona taşı.
+i=0
+while [ "$i" -lt "$n" ]; do
+    set -- "$@" "$1"; shift; i=$((i + 1))
+done
+exec "$@"

@@ -548,7 +548,7 @@ CLIP_IMAGE = re.compile(r"[0-9a-f]{20}\.(png|jpg|webp|gif|bmp)")   # `clipboard`
 THUMB_SIZE = (64, 36)       # pano resimlerinin satırdaki önizlemesi (mantıksal piksel)
 PLACEHOLDERS = {"search": "Search apps, windows, files, settings",
                 "clipboard": "Search clipboard history"}
-TERMINAL = "alacritty"   # komutla açarken `-e` ile verilir (foot gibi doğrudan almıyor)
+TERMINAL = BIN / "terminal"   # Settings → Default apps → Terminal; komut `--`'dan sonra
 SEARCH_URL = "https://search.brave.com/search?q={}"   # web araması (Brave'in varsayılanı)
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png"}
 TIMER_SOUND = data_file("sounds/freedesktop/stereo/alarm-clock-elapsed.oga",
@@ -1457,7 +1457,7 @@ class Launcher:
             except ValueError:
                 argv = []
             if argv:
-                spawn(TERMINAL, "-e", *argv)
+                spawn(TERMINAL, "--", *argv)
             return
         spawn("gio", "launch", info.get_filename())
 
@@ -1711,7 +1711,7 @@ class Launcher:
             run_async(["nmcli", "device", "wifi", "connect", ssid], done, timeout=45_000)
         else:
             # Parola gerekiyor: nmcli terminalde sorar.
-            spawn(TERMINAL, "--title", "Wi-Fi", "-e", "sh", "-c",
+            spawn(TERMINAL, "--title", "Wi-Fi", "--", "sh", "-c",
                   'nmcli --ask device wifi connect "$1"; printf "\\nPress Enter to close."; read -r _',
                   "sh", ssid)
 
@@ -1817,7 +1817,7 @@ class Launcher:
         if terminal:
             # Komut kullanıcının kabuğuyla çalışır; bitince terminal açık kalır (çıktı okunsun,
             # devam edilebilsin).
-            spawn(TERMINAL, "-e", "sh", "-c", '"$0" -c "$1"; exec "$0"', shell, cmd)
+            spawn(TERMINAL, "--", "sh", "-c", '"$0" -c "$1"; exec "$0"', shell, cmd)
         else:
             spawn(shell, "-c", cmd)
 

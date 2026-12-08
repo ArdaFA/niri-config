@@ -85,7 +85,8 @@ DEBUG = bool(os.environ.get("DOCK_DEBUG"))   # journalctl --user -u dock
 
 HALF_LIFE = 14 * 86400
 FOCUS_CAP = 600       # s
-TERMINAL = "alacritty"   # Terminal=true uygulamalar (launcher'daki gibi)
+# Terminal=true uygulamalar (launcher'daki gibi): Settings → Default apps → Terminal.
+TERMINAL = str(Path(__file__).resolve().parent / "terminal")
 
 
 # ── Saf yardımcılar (selftest bunları sınar) ──────────────────────────────
@@ -214,7 +215,7 @@ def launch_command(info):
                     if not (a.startswith("%") and len(a) == 2)]
         except ValueError:
             return None
-        return [TERMINAL, "-e", *argv] if argv else None
+        return [TERMINAL, "--", *argv] if argv else None
     return ["gio", "launch", info.get_filename()]
 
 

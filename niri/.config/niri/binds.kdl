@@ -13,7 +13,8 @@ binds {
     Mod+Shift+ssharp hotkey-overlay-title="Show this list (all shortcuts: Alt+Space → shortcuts)" { show-hotkey-overlay; }
     Mod+Shift+Slash hotkey-overlay-title=null { show-hotkey-overlay; }      // ABD düzeni
     Mod+Shift+Asterisk hotkey-overlay-title=null { show-hotkey-overlay; }   // Türkçe Q
-    Mod+Return hotkey-overlay-title="Terminal (alacritty)" { spawn "alacritty"; }
+    // Varsayılan terminal: Super+S → Default apps → Terminal (bin/.local/bin/terminal; seçilmemişse alacritty).
+    Mod+Return hotkey-overlay-title="Terminal" { spawn-sh "~/.local/bin/terminal"; }
     // İkinci terminal (foot): yarı saydam, duvar kağıdını niri bulanıklaştırır
     // (config: foot/ klasörü).
     Mod+Shift+Return hotkey-overlay-title="Terminal (foot)" { spawn "foot"; }

@@ -70,7 +70,7 @@ Eski masaüstüne dönmek için aynı menüden **Plasma**'yı (ya da **GNOME**'u
 
 | Kısayol | İş |
 |---|---|
-| `Super+Enter` | terminal (alacritty) |
+| `Super+Enter` | terminal (varsayılan: alacritty; `Super+S` → Default apps → Terminal) |
 | `Super+Shift+Enter` | terminal (foot) |
 | `Alt+Space` | arama: uygulama, pencere, dosya, ayar, hesap makinesi, emoji, renk, zamanlayıcı, `>` komut, Bluetooth/Wi-Fi/ses |
 | `Super+Ctrl+V` | pano geçmişi: son kopyaladığın 50 şey (metin ve resim, ekran görüntüleri dahil) |
@@ -84,6 +84,12 @@ Eski masaüstüne dönmek için aynı menüden **Plasma**'yı (ya da **GNOME**'u
 
 **KDE içinde pencere olarak denemek:** Konsole'da `niri` yaz. Bu modda Mod tuşu **Alt**'tır.
 Waybar, swaync gibi servisler bu modda başlamaz: onları yalnızca gerçek oturum açar.
+
+### Yenilikler (8 Aralık 2026)
+
+| Ne | Nasıl kullanılır | Bölüm |
+|---|---|---|
+| **Terminali seç** | `Super+S` → **Default apps** → **Terminal**: kurulu terminallerden birini seç (Alacritty, foot, Konsole, Ptyxis…). `Super+Enter`, aramanın açtığı terminaller (`>` komutu, Wi-Fi parolası, `nvim` gibi terminal uygulamaları), dock ve paneldeki `UPD` / hata göstergesi hep onu açar. `Super+Shift+Enter` yine foot. | [Ayarlar](#ayarlar-uygulaması) |
 
 ### Yenilikler (7 Aralık 2026)
 
@@ -178,7 +184,7 @@ All settings. Her değişiklik anında uygulanır, "Apply" düğmesi yok. `Esc` 
 | **Keyboard** | **Turkish letters** (yalnızca sistemin düzeni Almancaysa görünür; Türkçe klavyede zaten gerek yok): Almanca düzen aynen kalır, ek olarak `AltGr+S` → ş, `AltGr+G` → ğ, `AltGr+I` → ı, `AltGr+C` → ç; `Shift` eklersen Ş Ğ İ Ç. Hemen yanında deneme kutusu. Tuş tekrarı: bekleme süresi ve hızı. |
 | **Shortcuts** | Bütün kısayollar, aranabilir. Tuşa tıkla → yeni tuşlara bas; **Add shortcut** ile kendi kısayolun (uygulama ya da komut). Ayrıntı: [Kısayolları değiştirmek](#kısayolları-değiştirmek-ayarlar--shortcuts) |
 | **Screen lock** | Kaç dakika boşta kalınca kilitlensin (ekran 30 sn sonra kapanır) |
-| **Default apps** | Hangi uygulama açsın: web bağlantıları, klasörler, metin, resim, PDF, video, müzik, arşiv, e-posta. Liste o türü açabilen kurulu uygulamalardan gelir. |
+| **Default apps** | Hangi uygulama açsın: web bağlantıları, klasörler, terminal, metin, resim, PDF, video, müzik, arşiv, e-posta. Liste o türü açabilen kurulu uygulamalardan gelir (terminalde: kurulu terminaller). |
 
 Uygulama yalnızca bir ön yüz. Ayarlar yine aynı yerlerde duruyor ve komut satırından da
 değiştirilebiliyor:
@@ -193,7 +199,8 @@ değiştirilebiliyor:
 | Touchpad, klavye | `~/.local/state/settings/niri.kdl`. Klavye bloğu yalnızca varsayılandan farklıysa yazılır. Klavye düzeni sistemden gelir (`localectl status`); yalnızca *Turkish letters* açıksa `layout "de"` + `variant "tr"` yazılır (xkb'deki hazır *Turkish (Germany)* düzeni, sistemdeki ek seçenekler korunur). Yalnızca niri'de geçerli; KDE ve giriş ekranı kendi ayarında kalır. `config.kdl` bunu `input.kdl` ve `local.kdl`'den sonra okur; niri touchpad bloklarını birleştirmediği için uygulamada bir kez touchpad ayarı değiştirince `input.kdl`'deki touchpad bloğu yerine bu geçerli olur. |
 | Kısayollar | `~/.local/state/settings/shortcuts.json` (kayıt) ve ondan üretilen `~/.local/state/settings/binds.kdl`. `config.kdl` bunu `binds.kdl`'den sonra okur; aynı tuş sonrakinde geçerli olur. Repodaki `binds.kdl`'ye dokunulmaz. Hepsini geri almak: `shortcuts reset`. |
 | Kilit süresi, gece ışığının sıcaklığı ve otomatiği | `~/.local/state/settings/services.env`. `swayidle.service` ve `night-light.service` okur; dosya yoksa servis dosyalarındaki varsayılanlar geçerli (5 dk, 4000 K). |
-| Varsayılan uygulamalar | `~/.config/niri-mimeapps.list`. XDG kuralı: `XDG_CURRENT_DESKTOP=niri` olan oturum bu dosyayı `mimeapps.list`'ten önce okur, KDE hiç okumaz. Yani KDE'deki seçimlerin değişmez; niri'de seçmediğin türler KDE'deki gibi kalır. Bir kategori seçilince o uygulamanın desteklediği bütün türleri yazılır (ör. Images → png, jpeg, webp…). Elle de düzenlenebilir; örneğin varsayılan terminal `x-scheme-handler/terminal=Alacritty.desktop;` satırı elle eklendi; silersen niri yine KDE'nin seçimlerine döner. |
+| Varsayılan uygulamalar | `~/.config/niri-mimeapps.list`. XDG kuralı: `XDG_CURRENT_DESKTOP=niri` olan oturum bu dosyayı `mimeapps.list`'ten önce okur, KDE hiç okumaz. Yani KDE'deki seçimlerin değişmez; niri'de seçmediğin türler KDE'deki gibi kalır. Bir kategori seçilince o uygulamanın desteklediği bütün türleri yazılır (ör. Images → png, jpeg, webp…). Elle de düzenlenebilir; silersen niri yine KDE'nin seçimlerine döner. (Eskiden elle eklenen `x-scheme-handler/terminal=…` satırını hiçbir şey okumuyor; terminal aşağıdaki dosyada.) |
+| Varsayılan terminal | `~/.config/niri-xdg-terminals.list`: satır başına bir `.desktop` kimliği (ör. `foot.desktop`), kurulu olan ilki geçerli; dosya yoksa alacritty, o da yoksa foot. `terminal` komutu (`bin/.local/bin/terminal`) okur: `Super+Enter`, arama, dock, panel hep onunla açar. Biçim xdg-terminal-exec'inki: `sudo dnf install xdg-terminal-exec` kurarsan GTK uygulamaları da (ör. Nautilus'ta bir metin dosyasını `nvim` ile açınca) bu terminali kullanır; kurmazsan GLib kendi sırasıyla Ptyxis açar. KDE uygulamaları (Dolphin) KDE'nin terminal ayarını kullanır, ona dokunulmaz. |
 
 - **Hafif:** tek dosya (`bin/.local/bin/settings`, Python + GTK3, yeni paket gerektirmez).
   Yarım saniyede açılır, açıkken ~90 MB (boş bir GTK3 penceresi zaten ~67 MB), kapalıyken hiç
@@ -227,7 +234,7 @@ gruplar hâlinde gelir; en uygun olan seçili durur, `Enter` açar.
 | renk: `#f4a7b9`, `#fab`, `rgb(244 167 185)`, `hsl(346, 78%, 81%)` | **Color**: renk örneği ve hex / rgb / hsl hali | seçilen biçimi kopyalar |
 | `pick color` | **Pick color** eylemi: imleç seçiciye döner, ekranda bir yere tıkla (`Esc` vazgeçer) | rengin hex'ini kopyalar, bildirimde gösterir |
 | `timer 10m tea`, `timer 1h30m`, `remind me in 20 min to stretch` | **Timers**: zamanlayıcı başlat; yalnızca `timer` yazınca çalışanlar ve kalan süreleri | başlatır; çalışan bir zamanlayıcıda `Enter` iptal eder |
-| `>` ile başlayan komut (`> sudo dnf upgrade`, `> htop`) | **Run a command**; yalnızca `>` yazınca son çalıştırdıkların | terminalde (foot) senin kabuğunla çalıştırır, bitince terminal açık kalır; `Ctrl+Enter` arka planda, pencere açmadan |
+| `>` ile başlayan komut (`> sudo dnf upgrade`, `> htop`) | **Run a command**; yalnızca `>` yazınca son çalıştırdıkların | varsayılan terminalde senin kabuğunla çalıştırır, bitince terminal açık kalır; `Ctrl+Enter` arka planda, pencere açmadan |
 | `github.com` gibi bir adres | **Web**: adresi açar | |
 | herhangi bir şey | **Web**: en altta *Search the web* | tarayıcıda arar |
 
@@ -603,6 +610,7 @@ niri config'i **canlı yenilenir**: kaydettiğin an uygulanır.
 | `bin/.local/bin/launcher` | Arama penceresi (`Alt+Space`), bkz. [Arama](#arama-altspace) |
 | `systemd/.config/systemd/user/launcher.service` | Arama penceresini arka planda hazır tutar |
 | `bin/.local/bin/updates` | Panelde `UPD` sayısı ve "Update system" (terminalde dnf + Flatpak) |
+| `bin/.local/bin/terminal` | Varsayılan terminali açar (`Super+Enter`; `terminal -- komut` komutu içinde çalıştırır). Seçim Ayarlar → Default apps → Terminal |
 | `bin/.local/bin/timer-status` | Panelde `TMR` geri sayımı (aramadan kurulan zamanlayıcılar) |
 | `bin/.local/bin/clipboard` | Pano geçmişini tutar (`store`, `list`, `clear`), bkz. [Pano geçmişi](#pano-geçmişi-superctrlv) |
 | `systemd/.config/systemd/user/clipboard-history.service` | Her kopyalamada `clipboard store`'u çalıştırır (`wl-paste --watch`) |
@@ -638,6 +646,7 @@ niri config'i **canlı yenilenir**: kaydettiğin an uygulanır.
 | `~/.local/state/settings/` | Ayarlar uygulamasının yazdıkları: touchpad ve klavye (`niri.kdl`), değiştirilen kısayollar (`shortcuts.json` → `binds.kdl`), kilit süresi ve gece ışığı (`services.env`), terminal saydamlığı ve diğer değerler (`settings.json`). Hızlı ayarlar → Window gaps açıkken `gaps.kdl` |
 | `~/.cache/settings/` | Duvar kağıtlarının küçük resimleri (silinebilir, yeniden üretilir) |
 | `~/.config/niri-mimeapps.list` | Ayarlar → Default apps'in yazdığı, yalnızca niri oturumunun okuduğu varsayılan uygulamalar |
+| `~/.config/niri-xdg-terminals.list` | Ayarlar → Default apps → Terminal'in yazdığı varsayılan terminal (`terminal` okur) |
 | `~/.local/state/launcher/` | Arama penceresinin hatırladığı sık kullanılan uygulamalar, emojiler ve `>` komutları |
 | `$XDG_RUNTIME_DIR/clipboard/` | Pano geçmişi, resimler `images/` altında (RAM'de, oturum kapanınca silinir) |
 | `$XDG_RUNTIME_DIR/screenshots/` | Son 10 ekran görüntüsü (RAM'de); kaydedilenler `~/Pictures/Screenshots/` |

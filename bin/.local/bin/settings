@@ -32,6 +32,8 @@ Every change applies at once; there is no Apply button.
 #   varsayılan uygulamalar → ~/.config/niri-mimeapps.list: XDG kuralı gereği yalnızca
 #       XDG_CURRENT_DESKTOP=niri olan oturum okur ve mimeapps.list'ten önce gelir; KDE'nin
 #       seçimleri (mimeapps.list) değişmez
+#   varsayılan terminal    → ~/.config/niri-xdg-terminals.list (xdg-terminal-exec biçimi);
+#       `terminal` okur (Super+Enter, arama, dock…), KDE'nin terminal seçimi değişmez
 #
 # Hafif tutmak için: GTK3 (media-popup ile aynı), tek dosya, animasyon yok; duvar kağıdı
 # küçük resimleri arka planda üretilip ~/.cache/settings'te saklanır.
@@ -138,6 +140,13 @@ APP_CATEGORIES = (
 )
 MIMEAPPS_HEADER = ("# niri oturumunun varsayılan uygulamaları. Ayarlar → Default apps yazar; elle de\n"
                    "# düzenlenebilir. KDE bu dosyayı okumaz (o ~/.config/mimeapps.list'e bakar).\n")
+# Terminal bir MIME türü değil: seçim xdg-terminal-exec'in listesinde, `terminal` onu okur.
+TERMINALS = CONFIG_HOME / "niri-xdg-terminals.list"
+TERMINALS_HEADER = ("# niri oturumunun terminali (Super+Enter, arama, dock). Ayarlar → Default apps\n"
+                    "# yazar; satır başına bir .desktop kimliği, kurulu olan ilki geçerli. Biçim\n"
+                    "# xdg-terminal-exec'inki: o kuruluysa GTK uygulamaları da bunu kullanır.\n")
+# Seçicide gösterilmeyenler (`terminal` da atlar): pencere açmazlar.
+TERMINAL_SKIP = {"foot-server.desktop", "footclient.desktop"}
 
 
 # ── Ayar dosyaları (arayüzden bağımsız; selftest bunları sınar) ───────────
@@ -356,6 +365,51 @@ def set_default_app(app_id, types, supported, path=None):
     except OSError:
         text = ""
     write_atomic(path, render_mimeapps(text, category_defaults(app_id, types, supported)))
+
+
+def render_terminals(text, app_id):
+    """Seçilen terminal başa; elle eklenmiş öteki kimlikler sırasıyla arkasında kalır."""
+    rest = []
+    for line in text.splitlines():
+        entry = line.split("#", 1)[0].strip()
+        if entry and entry.split(":", 1)[0] != app_id and entry not in rest:
+            rest.append(entry)
+    return TERMINALS_HEADER + "".join(f"{entry}\n" for entry in [app_id] + rest)
+
+
+def set_terminal(app_id, path=None):
+    path = path or TERMINALS
+    try:
+        text = path.read_text()
+    except OSError:
+        text = ""
+    write_atomic(path, render_terminals(text, app_id))
+
+
+def current_terminal():
+    """`terminal`'in açacağı uygulama (seçim yoksa onun yedeği): Settings aynısını göstersin."""
+    try:
+        out = subprocess.run([str(BIN / "terminal"), "--which"], capture_output=True,
+                             text=True, timeout=3).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    try:
+        return DesktopAppInfo.new(out) if out else None
+    except TypeError:
+        return None
+
+
+def terminal_name(app):
+    """Ptyxis'in adı yalnızca "Terminal": listede hangisi olduğu belli olsun → "Terminal (ptyxis)"."""
+    name = app.get_display_name()
+    exe = Path(app.get_executable() or "").name
+    return name if not exe or exe.lower() in name.lower() else f"{name} ({exe})"
+
+
+def is_terminal(app):
+    categories = (app.get_categories() or "").split(";") if isinstance(app, DesktopAppInfo) else []
+    return ("TerminalEmulator" in categories and app.get_id() not in TERMINAL_SKIP
+            and app.should_show())
 
 
 def load_displays():
@@ -634,9 +688,10 @@ def is_pickable(app, current=None):
 class AppButton(Gtk.MenuButton):
     """Seçili uygulamanın simgesi ve adı; tıklayınca o türü açabilen uygulamaların listesi."""
 
-    def __init__(self, on_pick):
+    def __init__(self, on_pick, name=None):
         super().__init__()
         self.on_pick = on_pick
+        self.app_name = name or (lambda app: app.get_display_name())
         self.get_style_context().add_class("app-button")
         box = Gtk.Box(spacing=8)
         self.icon = Gtk.Image(pixel_size=ICON_PX)
@@ -658,21 +713,29 @@ class AppButton(Gtk.MenuButton):
 
     def load(self, mime):
         current = Gio.AppInfo.get_default_for_type(mime, False)
+        self.fill(current, [app for app in Gio.AppInfo.get_all_for_type(mime)
+                            if is_pickable(app, current)])
+
+    def load_terminals(self):
+        current = current_terminal()
+        self.fill(current, [app for app in Gio.AppInfo.get_all() if is_terminal(app)])
+
+    def fill(self, current, candidates):
         self.show_app(current)
         apps, seen = [], set()
-        for app in ([current] if current else []) + list(Gio.AppInfo.get_all_for_type(mime)):
-            if app.get_id() in seen or not is_pickable(app, current):
+        for app in ([current] if current else []) + candidates:
+            if app.get_id() in seen:
                 continue
             seen.add(app.get_id())
             apps.append(app)
         for child in self.list.get_children():
             child.destroy()
-        for app in sorted(apps, key=lambda a: a.get_display_name().lower()):
+        for app in sorted(apps, key=lambda a: self.app_name(a).lower()):
             item = Gtk.ListBoxRow()
             item.app = app
             box = Gtk.Box(spacing=10)
             box.add(Gtk.Image(gicon=app_icon(app), pixel_size=ICON_PX))
-            box.add(label(app.get_display_name()))
+            box.add(label(self.app_name(app)))
             if current and app.get_id() == current.get_id():
                 item.get_style_context().add_class("current")
             item.add(box)
@@ -686,7 +749,7 @@ class AppButton(Gtk.MenuButton):
             self.name.set_text("None")
             return
         self.icon.set_from_gicon(app_icon(app), Gtk.IconSize.LARGE_TOOLBAR)
-        self.name.set_text(app.get_display_name())
+        self.name.set_text(self.app_name(app))
 
     def picked(self, _list, item):
         self.popover.popdown()
@@ -1566,11 +1629,24 @@ class Window(Gtk.ApplicationWindow):
             button = AppButton(lambda app, types=types, name=name: self.set_app(name, types, app))
             self.app_buttons[key] = (button, types)
             page.add(row(name, button, hint))
+            if key == "files":
+                self.terminal_button = AppButton(self.set_terminal, terminal_name)
+                page.add(row("Terminal", self.terminal_button,
+                             "Super+Enter, and terminal apps from search and the dock"))
         return page, self.refresh_apps
 
     def refresh_apps(self):
         for button, types in self.app_buttons.values():
             button.load(types[0])
+        self.terminal_button.load_terminals()
+
+    def set_terminal(self, app):
+        try:
+            set_terminal(app.get_id())
+        except OSError as e:
+            self.status(f"Could not save: {e.strerror}", error=True)
+            return
+        self.status(f"Terminal: {terminal_name(app)}")
 
     def set_app(self, name, types, app):
         try:
@@ -2232,6 +2308,38 @@ def selftest():
         deleted = DesktopAppInfo.new_from_filename(str(apps / "deleted.desktop"))
         assert is_pickable(nodisplay) and not is_pickable(deleted), "NoDisplay/Hidden ayrımı"
         assert is_pickable(deleted, deleted)               # seçili varsayılan yine listelenir
+
+    # Terminal listesi: seçilen başa, elle eklenenler kalır, yorumlar başlıkla değişir.
+    new = render_terminals("# eski\nfoot.desktop\nkitty.desktop:new\n\nfoot.desktop\n", "kitty.desktop")
+    assert new == TERMINALS_HEADER + "kitty.desktop\nfoot.desktop\n", new
+    assert render_terminals("", "foot.desktop") == TERMINALS_HEADER + "foot.desktop\n"
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        (tmp / "applications").mkdir()
+        (tmp / "bin").mkdir()
+        for name in ("myterm", "otherterm"):
+            (tmp / "applications" / f"{name}.desktop").write_text(
+                f"[Desktop Entry]\nType=Application\nName={name}\nExec={name}\n"
+                "Categories=System;TerminalEmulator;\n")
+            (tmp / "bin" / name).write_text("#!/bin/sh\n")
+            (tmp / "bin" / name).chmod(0o755)
+        set_terminal("otherterm.desktop", tmp / "niri-xdg-terminals.list")
+        set_terminal("myterm.desktop", tmp / "niri-xdg-terminals.list")
+        env = dict(os.environ, XDG_CONFIG_HOME=str(tmp), XDG_DATA_HOME=str(tmp), XDG_DATA_DIRS="/nonexistent",
+                   PATH=f"{tmp / 'bin'}:/usr/bin:/bin")
+        which = lambda: subprocess.run([str(BIN / "terminal"), "--which"], env=env,
+                                       capture_output=True, text=True).stdout.strip()
+        assert which() == "myterm.desktop", which()             # `terminal` aynı dosyayı okur
+        (tmp / "bin" / "myterm").unlink()                      # kaldırıldı → listedeki sonraki
+        assert which() == "otherterm.desktop", which()
+        # Seçicinin adayları: TerminalEmulator kategorisi; menüde gizli (NoDisplay) olan girmez.
+        entry = "[Desktop Entry]\nType=Application\nName=T\nExec=sh\nCategories={};\n{}"
+        (tmp / "t.desktop").write_text(entry.format("System;TerminalEmulator", ""))
+        (tmp / "n.desktop").write_text(entry.format("System;TerminalEmulator", "NoDisplay=true\n"))
+        (tmp / "e.desktop").write_text(entry.format("Development", ""))
+        load = lambda name: DesktopAppInfo.new_from_filename(str(tmp / name))
+        assert is_terminal(load("t.desktop"))
+        assert not is_terminal(load("n.desktop")) and not is_terminal(load("e.desktop"))
     print("ok")
 
 

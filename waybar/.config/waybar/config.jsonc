@@ -121,7 +121,7 @@
         "return-type": "json",
         "restart-interval": 10,
         "escape": true,
-        "on-click": "niri msg action spawn -- foot --hold --title 'Failed units' sh -c 'systemctl --failed; echo; systemctl --user --failed'"
+        "on-click": "niri msg action spawn -- ~/.local/bin/terminal --hold --title 'Failed units' -- sh -c 'systemctl --failed; echo; systemctl --user --failed'"
     },
 
     // CPU / MEM / TEMP: yalnızca yük, bellek ya da sıcaklık 15 sn boyunca yüksek kalırsa

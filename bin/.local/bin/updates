@@ -61,7 +61,9 @@ case ${1:-} in
         else
             system="printf '\\033[1mSystem packages (dnf)\\033[0m\\n'; sudo dnf upgrade --refresh"
         fi
-        exec niri msg action spawn -- alacritty --title "System update" -e sh -c "
+        # Varsayılan terminalde (Settings → Default apps → Terminal); betik bu dosyanın yanında.
+        exec niri msg action spawn -- "$(dirname "$(readlink -f "$0")")/terminal" \
+            --title "System update" -- sh -c "
             $system
             if command -v flatpak >/dev/null 2>&1; then
                 printf '\\n\\033[1mFlatpak apps\\033[0m\\n'
