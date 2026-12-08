@@ -33,7 +33,8 @@ Every change applies at once; there is no Apply button.
 #       XDG_CURRENT_DESKTOP=niri olan oturum okur ve mimeapps.list'ten önce gelir; KDE'nin
 #       seçimleri (mimeapps.list) değişmez
 #   varsayılan terminal    → ~/.config/niri-xdg-terminals.list (xdg-terminal-exec biçimi);
-#       `terminal` okur (Super+Enter, arama, dock…), KDE'nin terminal seçimi değişmez
+#       `terminal` okur (Super+Enter, arama, dock, niri'deki Dolphin: niri/xdg/kdeglobals),
+#       KDE oturumunun terminal seçimi değişmez
 #
 # Hafif tutmak için: GTK3 (media-popup ile aynı), tek dosya, animasyon yok; duvar kağıdı
 # küçük resimleri arka planda üretilip ~/.cache/settings'te saklanır.

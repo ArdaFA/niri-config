@@ -1,0 +1,15 @@
+# KDE uygulamalarının niri'de okuduğu ek ayar katmanı; KDE oturumu bu dosyayı görmez.
+#
+# niri.service.d/xdg-config-dirs.conf bu klasörü XDG_CONFIG_DIRS'in başına koyar. KDE ayarları
+# katmanlıdır: önce bu klasördekiler, sonra ~/.config/kdeglobals. [$i] "değiştirilemez" demek:
+# ~/.config/kdeglobals'taki aynı anahtar yok sayılır, o dosyaya da dokunulmaz (KDE'de
+# Sistem Ayarları → Varsayılan Uygulamalar → Terminal ne seçiliyse orada öyle kalır).
+# [$e]: $HOME açılır.
+#
+# Sonuç: Dolphin'de "Open Terminal Here" ve terminalde çalışan uygulamalar (Terminal=true)
+# niri'de `terminal` betiğini açar, o da Settings → Default apps → Terminal'deki seçimi.
+# TerminalService boş: KDE önce ona bakar, boşsa TerminalApplication'ı çalıştırır.
+
+[General]
+TerminalApplication[$ie]=$HOME/.local/bin/terminal
+TerminalService[$i]=

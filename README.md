@@ -85,6 +85,12 @@ Eski masaüstüne dönmek için aynı menüden **Plasma**'yı (ya da **GNOME**'u
 **KDE içinde pencere olarak denemek:** Konsole'da `niri` yaz. Bu modda Mod tuşu **Alt**'tır.
 Waybar, swaync gibi servisler bu modda başlamaz: onları yalnızca gerçek oturum açar.
 
+### Yenilikler (9 Aralık 2026)
+
+| Ne | Nasıl kullanılır | Bölüm |
+|---|---|---|
+| **Dolphin de seçili terminali açar** | niri'de Dolphin'in sağ tık → **Open Terminal Here**'ı ve terminalde çalışan uygulamalar (Dolphin'de bir metin dosyasını `nvim` ile açmak gibi) artık `Super+S` → **Default apps** → **Terminal**'deki seçimi açar. KDE oturumundaki terminal ayarı değişmez. Bir sonraki girişte geçerli olur. | [Hangi dosya…](#servisler-ve-yardımcılar) |
+
 ### Yenilikler (8 Aralık 2026)
 
 | Ne | Nasıl kullanılır | Bölüm |
@@ -200,7 +206,7 @@ değiştirilebiliyor:
 | Kısayollar | `~/.local/state/settings/shortcuts.json` (kayıt) ve ondan üretilen `~/.local/state/settings/binds.kdl`. `config.kdl` bunu `binds.kdl`'den sonra okur; aynı tuş sonrakinde geçerli olur. Repodaki `binds.kdl`'ye dokunulmaz. Hepsini geri almak: `shortcuts reset`. |
 | Kilit süresi, gece ışığının sıcaklığı ve otomatiği | `~/.local/state/settings/services.env`. `swayidle.service` ve `night-light.service` okur; dosya yoksa servis dosyalarındaki varsayılanlar geçerli (5 dk, 4000 K). |
 | Varsayılan uygulamalar | `~/.config/niri-mimeapps.list`. XDG kuralı: `XDG_CURRENT_DESKTOP=niri` olan oturum bu dosyayı `mimeapps.list`'ten önce okur, KDE hiç okumaz. Yani KDE'deki seçimlerin değişmez; niri'de seçmediğin türler KDE'deki gibi kalır. Bir kategori seçilince o uygulamanın desteklediği bütün türleri yazılır (ör. Images → png, jpeg, webp…). Elle de düzenlenebilir; silersen niri yine KDE'nin seçimlerine döner. (Eskiden elle eklenen `x-scheme-handler/terminal=…` satırını hiçbir şey okumuyor; terminal aşağıdaki dosyada.) |
-| Varsayılan terminal | `~/.config/niri-xdg-terminals.list`: satır başına bir `.desktop` kimliği (ör. `foot.desktop`), kurulu olan ilki geçerli; dosya yoksa alacritty, o da yoksa foot. `terminal` komutu (`bin/.local/bin/terminal`) okur: `Super+Enter`, arama, dock, panel hep onunla açar. Biçim xdg-terminal-exec'inki: `sudo dnf install xdg-terminal-exec` kurarsan GTK uygulamaları da (ör. Nautilus'ta bir metin dosyasını `nvim` ile açınca) bu terminali kullanır; kurmazsan GLib kendi sırasıyla Ptyxis açar. KDE uygulamaları (Dolphin) KDE'nin terminal ayarını kullanır, ona dokunulmaz. |
+| Varsayılan terminal | `~/.config/niri-xdg-terminals.list`: satır başına bir `.desktop` kimliği (ör. `foot.desktop`), kurulu olan ilki geçerli; dosya yoksa alacritty, o da yoksa foot. `terminal` komutu (`bin/.local/bin/terminal`) okur: `Super+Enter`, arama, dock, panel hep onunla açar. Biçim xdg-terminal-exec'inki: `sudo dnf install xdg-terminal-exec` kurarsan GTK uygulamaları da (ör. Nautilus'ta bir metin dosyasını `nvim` ile açınca) bu terminali kullanır; kurmazsan GLib kendi sırasıyla Ptyxis açar. KDE uygulamaları (Dolphin'in *Open Terminal Here*'ı) niri'de de `terminal`'i açar: `niri.service.d/xdg-config-dirs.conf` niri'ye `~/.config/niri/xdg/kdeglobals` katmanını ekler; KDE'nin kendi ayarına (`~/.config/kdeglobals`) dokunulmaz, KDE oturumu eskisi gibi kendi seçtiğin terminali açar. |
 
 - **Hafif:** tek dosya (`bin/.local/bin/settings`, Python + GTK3, yeni paket gerektirmez).
   Yarım saniyede açılır, açıkken ~90 MB (boş bir GTK3 penceresi zaten ~67 MB), kapalıyken hiç
@@ -591,6 +597,7 @@ niri config'i **canlı yenilenir**: kaydettiğin an uygulanır.
 | `systemd/.config/systemd/user/swayidle.service` | Boşta kalınca kilit ve ekran kapatma (süre: Settings → Screen lock) |
 | `systemd/.config/systemd/user/device-notify.service`, `bin/.local/bin/device-notify` | Pil azalınca ve USB disk takılınca bildirim (bkz. [Hızlı ayarlar ve bildirimler](#hızlı-ayarlar-ve-bildirimler)) |
 | `systemd/.config/systemd/user/swaync.service.d/niri-only.conf` | swaync'in KDE/GNOME'da başlamasını engeller |
+| `systemd/.config/systemd/user/niri.service.d/xdg-config-dirs.conf`, `niri/.config/niri/xdg/kdeglobals` | niri'den açılan KDE uygulamaları (Dolphin) terminal olarak Ayarlar → Default apps → Terminal'deki seçimi açar. Yalnızca niri.service'e uygulanır, KDE oturumu görmez. systemd'li sistemlerde (Fedora); FreeBSD'de Dolphin kendi ayarındaki terminali açar |
 | `systemd/.config/systemd/user/mako.service.d/niri-only.conf` | mako'yu yalnızca niri'de ve yalnızca swaync kurulu değilse başlatır |
 | `systemd/.config/systemd/user/app-…@autostart.service.d/not-in-niri.conf` | KDE'den gelen bazı autostart programlarının niri'de **başlamaması** (bkz. [Notlar](#notlar)) |
 | `autostart/.config/autostart/nm-applet.desktop` | Wi-Fi tepsi simgesi, yalnızca niri'de |

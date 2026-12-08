@@ -5,6 +5,7 @@
 #   terminal [--title BAŞLIK] [--hold] -- KOMUT [ARG…]
 #                                               komutu terminalde çalıştırır; --hold: komut
 #                                               bitince pencere Enter'a basılana kadar açık kalır
+#                                               (-- yerine -e de olur: KDE uygulamaları öyle verir)
 #   terminal --which                            seçili terminalin .desktop kimliği (Settings okur)
 #
 # Arama, dock, paneldeki UPD ve "Failed units" terminali bununla açar.
@@ -12,7 +13,9 @@
 # Seçim ~/.config/niri-xdg-terminals.list'te, xdg-terminal-exec'in biçiminde: satır başına bir
 # .desktop kimliği, kurulu olan ilki kullanılır. xdg-terminal-exec paketi kuruluysa GLib de
 # (GTK uygulamaları Terminal=true bir programı, ör. nvim'i açarken) aynı dosyayı okur. KDE
-# uygulamaları KDE'nin kendi terminal seçimini kullanır; ona dokunulmaz.
+# uygulamaları (Dolphin'de "Open Terminal Here") niri'de bunu çağırır: niri.service.d/
+# xdg-config-dirs.conf, ~/.config/niri/xdg/kdeglobals'ı KDE ayarlarının önüne koyar. KDE
+# oturumundaki terminal seçimi değişmez.
 # Seçim yoksa ya da seçilen terminal artık kurulu değilse: Alacritty, sonra foot.
 #
 # Komutun nasıl verileceği terminale göre değişir (alacritty -e, ptyxis --, foot doğrudan).
@@ -92,8 +95,8 @@ while [ $# -gt 0 ]; do
                  title=$2; shift 2 ;;
         --title=*) title=${1#--title=}; shift ;;
         --hold) hold=1; shift ;;
-        --) shift; break ;;
-        -h|--help) sed -n '2,8s/^# \{0,1\}//p' "$0"; exit 0 ;;
+        --|-e) shift; break ;;
+        -h|--help) sed -n '2,9s/^# \{0,1\}//p' "$0"; exit 0 ;;
         *) echo "terminal: unknown option $1 (a command goes after --)" >&2; exit 2 ;;
     esac
 done
