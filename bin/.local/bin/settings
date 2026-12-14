@@ -4,7 +4,8 @@
   settings [appearance|displays|touchpad|keyboard|shortcuts|lock|apps]   open the window (on that page)
   settings selftest                                   check the file writers (check.sh)
 
-  Appearance   wallpaper, colors (a preset or taken from the wallpaper), font, terminal opacity
+  Appearance   wallpaper, colors (a preset or taken from the wallpaper), font, terminal colors
+               (light or dark, apart from the desktop's) and opacity
   Displays     where the external monitor sits, night light and its warmth
   Touchpad     tap to click, natural scrolling, pointer speed
   Keyboard     key repeat; Turkish letters (AltGr) when the system layout is German
@@ -18,6 +19,7 @@ Every change applies at once; there is no Apply button.
 #
 # Pencere yalnızca bir ön yüz; ayarların sahipleri değişmedi:
 #   tema, duvar kağıdı     → `theme` komutu (~/.local/state/theme)
+#   terminal renkleri      → `theme terminal <ad>` (themes/terminal; seçim theme'in state.json'unda)
 #   monitörün yeri         → `displays` komutu (~/.local/state/displays)
 #   gece ışığı aç/kapa      → `night-light` komutu
 #   terminal saydamlığı    → settings.json; `theme` onu foot'un renk dosyasına yazar (alpha=)
@@ -79,6 +81,8 @@ HOME = Path.home()
 BIN = Path(__file__).resolve().parent                 # theme, displays, night-light burada
 REPO = Path(__file__).resolve().parents[3]            # ~/dotfiles
 PRESETS = REPO / "themes" / "presets"
+TERMINAL_SCHEMES = REPO / "themes" / "terminal"
+DEFAULT_TERMINAL = "ayu-mirage"                       # theme'deki DEFAULT_TERMINAL ile aynı
 WALLPAPERS = REPO / "wallpapers"
 STATE_HOME = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local" / "state")
 CONFIG_HOME = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
@@ -294,6 +298,28 @@ def presets():
             continue
         found.append((path.stem, data.get("name", path.stem), data.get("ui", {})))
     return sorted(found, key=lambda p: p[1].lower())
+
+
+def terminal_schemes():
+    """themes/terminal/*.toml → (koyular, açıklar): [(anahtar, ad, renkler)]. Açıklar kendi koyu
+    ikizlerinin (pair) sırasıyla dizilir: ızgarada her açık şema ikizinin altına düşer."""
+    found = {}
+    for path in TERMINAL_SCHEMES.glob("*.toml"):
+        try:
+            data = tomllib.loads(path.read_text())
+        except (OSError, tomllib.TOMLDecodeError):
+            continue
+        colors = data.get("colors")
+        if isinstance(colors, dict) and "background" in colors:
+            found[path.stem] = (data.get("name", path.stem), data.get("variant", "dark"),
+                                data.get("pair"), colors)
+    darks = sorted((k for k, v in found.items() if v[1] != "light"), key=lambda k: found[k][0].lower())
+    lights = list(dict.fromkeys(found[k][2] for k in darks
+                                if found.get(found[k][2], (0, 0))[1] == "light"))
+    lights += sorted((k for k, v in found.items() if v[1] == "light" and k not in lights),
+                     key=lambda k: found[k][0].lower())
+    pick = lambda keys: [(k, found[k][0], found[k][3]) for k in keys]
+    return pick(darks), pick(lights)
 
 
 def wallpapers():
@@ -583,6 +609,32 @@ def paint_palette(cr, w, h, c):
         use(key)
         cr.fill()
     paint_dots(cr, x + 5, h - 11, [c.get(k, "#808080") for k in ("accent", "accent2", "ok", "warn", "urgent")])
+
+
+def paint_terminal(cr, w, h, c):
+    """Terminal şemasının minyatürü: komut satırları, imleç ve renk noktaları."""
+    def use(key):
+        cr.set_source_rgb(*rgb(c.get(key) or c.get("foreground") or "#808080"))
+    use("background")
+    cr.paint()
+    lines = ((("color2", 0.12), ("foreground", 0.36)),                 # ~ git status
+             (("color1", 0.22), ("foreground", 0.30)),                 # modified: …
+             (("color4", 0.24), ("color5", 0.18), ("color6", 0.16)),   # ls çıktısı
+             (("color2", 0.12),))                                      # ~ ▌
+    y = 10
+    for parts in lines:
+        x = 10
+        for key, frac in parts:
+            width = (w - 20) * frac
+            rounded(cr, x, y, width, 5, 2.5)
+            use(key)
+            cr.fill()
+            x += width + 4
+        y += 11
+    use("cursor")
+    cr.rectangle(x, y - 13, 5, 9)
+    cr.fill()
+    paint_dots(cr, 14, h - 11, [c.get(f"color{i}", "#808080") for i in range(1, 7)])
 
 
 # ── Küçük parçalar ────────────────────────────────────────────────────────
@@ -1230,6 +1282,11 @@ class Window(Gtk.ApplicationWindow):
                       "and the lock screen. Every component picks it up the way it picks "
                       "up colors; this window itself after reopening."))
         page.add(label("Terminal", "heading"))
+        self.term_colors = flowbox(self.on_term_colors)
+        page.add(self.term_colors)
+        page.add(note("Colors for Alacritty and foot, apart from the desktop's: open windows "
+                      "switch at once. Each light scheme sits under its dark twin; Desktop "
+                      "uses the colors chosen above."))
         self.opacity = Slider(50, 100, 5, lambda v: f"{v:.0f} %",
                               self.later(300, self.set_opacity))
         page.add(row("Opacity", self.opacity,
@@ -1248,6 +1305,16 @@ class Window(Gtk.ApplicationWindow):
                         lambda _t, cr, w, h, e=entry: self.paint_font(e, cr, w, h))
             tile.set_sensitive(families is None or entry["family"] in families)
             self.fonts.add(tile)
+        # Terminal karoları: üst sıra koyular + Desktop, alt sıra açık ikizleri (aynı sütunda).
+        darks, lights = terminal_schemes()
+        for key, name, colors in darks:
+            self.term_colors.add(Tile(key, name, lambda _t, cr, w, h, c=colors: paint_terminal(cr, w, h, c)))
+        self.term_colors.add(Tile("desktop", "Desktop colors", self.paint_desktop_terminal))
+        for key, name, colors in lights:
+            self.term_colors.add(Tile(key, name, lambda _t, cr, w, h, c=colors: paint_terminal(cr, w, h, c)))
+        per_line = min(5, len(darks) + 1)
+        self.term_colors.set_min_children_per_line(per_line)
+        self.term_colors.set_max_children_per_line(per_line)
         return page, self.refresh_appearance
 
     def fill_wallpapers(self):
@@ -1318,6 +1385,23 @@ class Window(Gtk.ApplicationWindow):
         PangoCairo.update_layout(cr, layout)
         PangoCairo.show_layout(cr, layout)
 
+    def paint_desktop_terminal(self, _tile, cr, w, h):
+        """Desktop karosu: masaüstü paletinin terminal renkleri (theme'deki "desktop" eşlemesi)."""
+        p = self.palette
+        colors = {"background": p.get("bg"), "foreground": p.get("fg"),
+                  "cursor": p.get("cursor") or p.get("accent"),
+                  **{f"color{i}": p.get(f"color{i}") for i in range(16)}}
+        paint_terminal(cr, w, h, {k: v for k, v in colors.items() if v})
+        # Zemini bu pencereninkiyle aynı: karonun sınırı görünsün.
+        cr.set_source_rgb(*self.color("overlay"))
+        rounded(cr, 1, 1, w - 2, h - 2, 6)
+        cr.set_line_width(2)
+        cr.stroke()
+
+    def on_term_colors(self, _box, tile):
+        if tile.key != self.theme.get("terminal", DEFAULT_TERMINAL):
+            self.run_theme(["terminal", tile.key])
+
     def on_font(self, _box, tile):
         if tile.key == load_font().load_state():
             return
@@ -1348,7 +1432,8 @@ class Window(Gtk.ApplicationWindow):
         self.variant.set("auto" if self.theme.get("auto") else self.theme.get("variant", "dark"))
         self.variant_row.set_visible(from_wallpaper and bool(wallpaper))
         select(self.fonts, load_font().load_state())
-        for box in (self.walls, self.colors, self.fonts):
+        select(self.term_colors, self.theme.get("terminal", DEFAULT_TERMINAL))
+        for box in (self.walls, self.colors, self.fonts, self.term_colors):
             for tile in box.get_children():
                 tile.area.queue_draw()
         self.opacity.set(self.settings["terminal_opacity"])

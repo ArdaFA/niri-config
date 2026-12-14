@@ -1,11 +1,17 @@
 # Alacritty terminal — Ptyxis'in (Terminal uygulaması) görünümü.
 # Ptyxis'teki Ayu Mirage paleti, Hack italik 11 punt, ince (ibeam) imleç ve opak
 # zemin çok iyi duruyordu; amaç burada o görünümü birebir kopyalamak.
-# Kaynaklar: renkler Ptyxis'in içindeki "Ayu Mirage" palet tanımından, font ve
-# imleç ayarları `dconf dump /org/gnome/Ptyxis/` çıktısından.
-# Renkler bu dosyanın içinde: `theme` komutu Alacritty'ye renk vermez, duvar
-# kağıdı değişse de görünüm sabit kalır (foot ve ötekiler temayı izlemeye devam eder).
+# Kaynaklar: font ve imleç ayarları `dconf dump /org/gnome/Ptyxis/` çıktısından.
+# Renkler bu dosyada değil: terminal şemasından gelir (varsayılan Ayu Mirage; açık/koyu
+# başka şemalar themes/terminal/). Seçmek: Settings → Appearance → Terminal → Colors ya da
+# `theme terminal <ad>`. Masaüstünün temasından bağımsızdır, duvar kağıdıyla değişmez.
 # Kontrol: ./check.sh (repo kökünde; alacritty'ye --check-config yok, bu yüzden orada).
+
+[general]
+# `theme`'in ürettiği renk dosyası. Alacritty içe aktardığı dosyayı da izler: şema
+# değişince açık pencereler anında yeni renklere geçer. Bu dosyada [colors.*] renkleri
+# yazma: buradaki değerler içe aktarılanları ezer.
+import = ["~/.local/state/theme/alacritty.toml"]
 
 [window]
 # Ptyxis opak çizilir (profildeki "Transparency" ayarı 1.0): arkada duvar kağıdı
@@ -55,7 +61,7 @@ blink_interval = 500
 blink_timeout = 10
 
 [cursor.style]
-# Ptyxis'te cursor-shape='ibeam'; rengi paletin Cursor girdisinden: sarı.
+# Ptyxis'te cursor-shape='ibeam'; rengi terminal şemasının cursor değeri (Ayu Mirage'te sarı).
 shape = "Beam"
 blinking = "On"
 
@@ -70,40 +76,3 @@ osc52 = "OnlyCopy"
 [colors]
 # Ptyxis'te kalın yazı parlak renge geçmez (bold-is-bright kapalı).
 draw_bold_text_with_bright_colors = false
-
-[colors.primary]
-background = "#1f2430"
-foreground = "#cbccc6"
-
-# İmleç rengi paletin Cursor girişi; imlecin altındaki karakter normal yazı renginde kalır.
-[colors.cursor]
-cursor = "#ffcc66"
-text = "#cbccc6"
-
-# Ptyxis seçimi GTK temasının yarı saydam mavisiyle çizer; Alacritty alfa kanalı
-# desteklemediğinden en yakın opak karşılık: libadwaita'nın seçme mavisi.
-[colors.selection]
-text = "#ffffff"
-background = "#3584e4"
-
-[colors.normal]
-black = "#1f2430"
-red = "#ff3333"
-green = "#bae67e"
-yellow = "#ffa759"
-blue = "#73d0ff"
-magenta = "#d4bfff"
-cyan = "#95e6cb"
-white = "#cbccc6"
-
-[colors.bright]
-# Ayu Mirage'te "bright" kümesinde yalnızca gri (#707a8c) normalden farklı;
-# ötekiler normal renklerin aynısı (palet tanımı böyle).
-black = "#707a8c"
-red = "#ff3333"
-green = "#bae67e"
-yellow = "#ffa759"
-blue = "#73d0ff"
-magenta = "#d4bfff"
-cyan = "#95e6cb"
-white = "#cbccc6"

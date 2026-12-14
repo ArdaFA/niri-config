@@ -1,0 +1,40 @@
+# Terminal renkleri — Settings → Appearance → Terminal → Colors ya da `theme terminal <ad>`.
+# Alacritty ve foot bu şemayı kullanır; masaüstünün renklerinden (themes/presets) bağımsızdır.
+#
+# Ayu Mirage: Ptyxis'teki (Terminal uygulaması) palet, Gogh'un tanımı. Seçim rengi Ptyxis
+# görünümündeki gibi GTK mavisi. Bu kurulumun varsayılan terminal şeması.
+#
+# Yeni şema: bir dosyayı kopyala, adını değiştir (ör. benim.toml), renkleri düzenle,
+# `theme terminal benim` çalıştır. Zorunlu: name, variant, [colors] içinde background,
+# foreground, color0…color15. İsteğe bağlı: pair (açık/koyu ikizi), cursor, cursor_text,
+# selection_background, selection_foreground, url.
+
+name = "Ayu Mirage"
+variant = "dark"
+pair = "ayu-light"
+
+[colors]
+background = "#1f2430"
+foreground = "#cbccc6"
+cursor = "#ffcc66"
+cursor_text = "#cbccc6"
+selection_background = "#3584e4"
+selection_foreground = "#ffffff"
+
+color0  = "#1f2430"
+color1  = "#ff3333"
+color2  = "#bae67e"
+color3  = "#ffa759"
+color4  = "#73d0ff"
+color5  = "#d4bfff"
+color6  = "#95e6cb"
+color7  = "#cbccc6"
+# Ayu Mirage'te parlak kümede yalnızca gri (color8) normalden farklı.
+color8  = "#707a8c"
+color9  = "#ff3333"
+color10 = "#bae67e"
+color11 = "#ffa759"
+color12 = "#73d0ff"
+color13 = "#d4bfff"
+color14 = "#95e6cb"
+color15 = "#cbccc6"

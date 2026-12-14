@@ -1,0 +1,36 @@
+# theme scripti tarafından üretildi (terminal: {{term_name}}). Elle düzenleme.
+# Şablon: ~/dotfiles/themes/templates/alacritty.toml — alacritty.toml bunu içe aktarır
+# ([general] import). Renkler terminal şemasından: Settings → Appearance → Terminal → Colors
+# ya da `theme terminal <ad>`. Alacritty dosya değişince açık pencereleri kendisi yeniler.
+
+[colors.primary]
+background = "{{term_bg}}"
+foreground = "{{term_fg}}"
+
+[colors.cursor]
+cursor = "{{term_cursor}}"
+text = "{{term_cursor_text}}"
+
+[colors.selection]
+background = "{{term_selection_bg}}"
+text = "{{term_selection_fg}}"
+
+[colors.normal]
+black = "{{term_color0}}"
+red = "{{term_color1}}"
+green = "{{term_color2}}"
+yellow = "{{term_color3}}"
+blue = "{{term_color4}}"
+magenta = "{{term_color5}}"
+cyan = "{{term_color6}}"
+white = "{{term_color7}}"
+
+[colors.bright]
+black = "{{term_color8}}"
+red = "{{term_color9}}"
+green = "{{term_color10}}"
+yellow = "{{term_color11}}"
+blue = "{{term_color12}}"
+magenta = "{{term_color13}}"
+cyan = "{{term_color14}}"
+white = "{{term_color15}}"

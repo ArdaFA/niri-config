@@ -53,12 +53,13 @@ da GNOME, fark etmez; mevcut masaüstün olduğu gibi kalır. Lisans: [MIT](LICE
 13. [Hızlı ayarlar ve bildirimler](#hızlı-ayarlar-ve-bildirimler)
 14. [Dock](#dock)
 15. [Font](#font)
-16. [Terminal saydamlığı](#terminal-saydamlığı)
-17. [Ekranlar](#ekranlar)
-18. [Kilit ve boşta kalma](#kilit-ve-boşta-kalma)
-19. [Bir şey bozulursa](#bir-şey-bozulursa)
-20. [Her şeyi tamamen kaldırmak](#her-şeyi-tamamen-kaldırmak)
-21. [Notlar](#notlar)
+16. [Terminal renkleri](#terminal-renkleri)
+17. [Terminal saydamlığı](#terminal-saydamlığı)
+18. [Ekranlar](#ekranlar)
+19. [Kilit ve boşta kalma](#kilit-ve-boşta-kalma)
+20. [Bir şey bozulursa](#bir-şey-bozulursa)
+21. [Her şeyi tamamen kaldırmak](#her-şeyi-tamamen-kaldırmak)
+22. [Notlar](#notlar)
 
 ---
 
@@ -84,6 +85,12 @@ Eski masaüstüne dönmek için aynı menüden **Plasma**'yı (ya da **GNOME**'u
 
 **KDE içinde pencere olarak denemek:** Konsole'da `niri` yaz. Bu modda Mod tuşu **Alt**'tır.
 Waybar, swaync gibi servisler bu modda başlamaz: onları yalnızca gerçek oturum açar.
+
+### Yenilikler (14 Aralık 2026)
+
+| Ne | Nasıl kullanılır | Bölüm |
+|---|---|---|
+| **Terminal renkleri** | `Super+S` → **Appearance** → **Terminal** → **Colors**: üç koyu şema ve her birinin altında açık ikizi (Ayu Mirage / Ayu Light, Catppuccin Mocha / Latte, Gruvbox Dark / Light), bir de **Desktop colors** (masaüstü temasının renkleri). Masaüstü temasından bağımsız: sistem koyu kalırken terminal açık olabilir. Alacritty ve foot ikisi de izler, açık pencereler anında değişir. Hızlı geçiş: `Alt+Space` → **Terminal light/dark** ya da `theme terminal toggle`. Varsayılan Ayu Mirage, yani Alacritty bugüne kadarki gibi görünür; foot da artık bu seçimi izler (eskisi gibi temayı izlesin istersen: Desktop colors). | [Terminal renkleri](#terminal-renkleri) |
 
 ### Yenilikler (9 Aralık 2026)
 
@@ -184,7 +191,7 @@ All settings. Her değişiklik anında uygulanır, "Apply" düğmesi yok. `Esc` 
 
 | Sayfa | İçinde |
 |---|---|
-| **Appearance** | Duvar kağıdı (küçük resimlerle; *Add…* kendi resmini `wallpapers/`'a kopyalar), renkler (bir preset ya da *From wallpaper*; duvar kağıdından gelen renklerin açık/koyu hali ya da *Auto*: gündüz açık, akşam koyu), **font** (karo önizlemeleriyle; tek seçim terminal, panel, arama, menüler, bildirimler ve kilit ekranı), terminal saydamlığı |
+| **Appearance** | Duvar kağıdı (küçük resimlerle; *Add…* kendi resmini `wallpapers/`'a kopyalar), renkler (bir preset ya da *From wallpaper*; duvar kağıdından gelen renklerin açık/koyu hali ya da *Auto*: gündüz açık, akşam koyu), **font** (karo önizlemeleriyle; tek seçim terminal, panel, arama, menüler, bildirimler ve kilit ekranı), **terminal renkleri** (koyu ve açık şemalar ya da masaüstünün renkleri; temadan bağımsız) ve terminal saydamlığı |
 | **Displays** | Harici monitörün laptopa göre yeri (`Super+P` ile aynı, her monitör hatırlanır), gece ışığı, sıcaklığı ve **Turn on automatically** (19:00'da açılır, 07:00'de kapanır) |
 | **Touchpad** | Dokunarak tıklama, doğal kaydırma, imleç hızı |
 | **Keyboard** | **Turkish letters** (yalnızca sistemin düzeni Almancaysa görünür; Türkçe klavyede zaten gerek yok): Almanca düzen aynen kalır, ek olarak `AltGr+S` → ş, `AltGr+G` → ğ, `AltGr+I` → ı, `AltGr+C` → ç; `Shift` eklersen Ş Ğ İ Ç. Hemen yanında deneme kutusu. Tuş tekrarı: bekleme süresi ve hızı. |
@@ -198,6 +205,7 @@ değiştirilebiliyor:
 | Ayar | Nereye yazılır |
 |---|---|
 | Duvar kağıdı, renkler | `theme` komutu (bkz. [Renkler](#renkler-theme-komutu)) |
+| Terminal renkleri | `theme terminal <ad>`; seçim `~/.local/state/theme/state.json` → `"terminal"` (bkz. [Terminal renkleri](#terminal-renkleri)) |
 | Monitörün yeri | `displays` komutu (bkz. [Ekranlar](#ekranlar)) |
 | Gece ışığı aç/kapa | `night-light` komutu |
 | Font | `font` komutu: repodaki config'lerdeki font satırlarını yazar; kayıtlı seçim `~/.local/state/font.json` (bkz. [Font](#font)) |
@@ -573,8 +581,8 @@ niri config'i **canlı yenilenir**: kaydettiğin an uygulanır.
 | `swaync/.config/swaync/config.json` | Bildirimler ve hızlı ayarlar paneli: bölümler, düğmeler, zaman aşımları |
 | `swaync/.config/swaync/style.css` | Bildirimlerin ve panelin görünümü |
 | `mako/.config/mako/config` | Yedek bildirim programı (yalnızca swaync kaldırılırsa çalışır) |
-| `alacritty/.config/alacritty/alacritty.toml` | Ana terminal (varsayılan, GPU ile çizer): Ptyxis'teki görünüm — Hack italik 11 punt, Ayu Mirage paleti, ince yanıp sönen imleç, opak zemin (`opacity`); renkler dosyanın içinde, temadan bağımsız |
-| `foot/.config/foot/foot.ini` | İkinci terminal (Super+Shift+Enter): font, iç boşluk, imleç, geçmiş. Renkler ve saydamlık temanın ürettiği dosyada (bkz. [Terminal saydamlığı](#terminal-saydamlığı)) |
+| `alacritty/.config/alacritty/alacritty.toml` | Ana terminal (varsayılan, GPU ile çizer): Ptyxis'teki görünüm — Hack italik 11 punt, ince yanıp sönen imleç, opak zemin (`opacity`). Renkler dosyada değil: terminal şemasından gelir (`~/.local/state/theme/alacritty.toml`'u içe aktarır; bkz. [Terminal renkleri](#terminal-renkleri)) |
+| `foot/.config/foot/foot.ini` | İkinci terminal (Super+Shift+Enter): font, iç boşluk, imleç, geçmiş. Renkler (terminal şeması) ve saydamlık `theme`'in ürettiği dosyada (bkz. [Terminal renkleri](#terminal-renkleri), [Terminal saydamlığı](#terminal-saydamlığı)) |
 | `swappy/.config/swappy/config` | Ekran görüntüsü düzenleyici: kayıt klasörü, kaydet/kopyala sonrası kapanma, varsayılan araç |
 
 ### Renk sistemi
@@ -583,6 +591,7 @@ niri config'i **canlı yenilenir**: kaydettiğin an uygulanır.
 |---|---|
 | `bin/.local/bin/theme` | Renk yöneticisi (Python) |
 | `themes/presets/*.toml` | Paletler. Her preset tek bir dosya. |
+| `themes/terminal/*.toml` | Terminal renk şemaları (Alacritty, foot), masaüstü paletinden bağımsız. Her şema tek bir dosya. |
 | `themes/templates/*` | Her bileşen için renk şablonu. **swaylock'un bütün ayarları** da burada (`swaylock.conf`), çünkü swaylock include desteklemiyor. |
 | `themes/wallust/` | wallust ayarı ve ham palet şablonu (yalnızca `theme wallpaper` kullanır) |
 
@@ -647,7 +656,7 @@ niri config'i **canlı yenilenir**: kaydettiğin an uygulanır.
 |---|---|
 | `~/.config/niri/local.kdl` | Bu bilgisayara özel niri ayarları; `install.sh` bir kez oluşturur, sonra senin |
 | `~/.local/state/dotfiles-backup/` | `install.sh --backup`'ın taşıdığı eski dosyalar (tarihli klasörler) |
-| `~/.local/state/theme/` | `theme` komutunun ürettiği renk dosyaları, kayıtlı seçim, duvar kağıdı bağlantısı |
+| `~/.local/state/theme/` | `theme` komutunun ürettiği renk dosyaları (Alacritty'nin içe aktardığı `alacritty.toml` dahil), kayıtlı seçim (tema ve terminal şeması), duvar kağıdı bağlantısı |
 | `~/.local/state/dock/` | Dock'un sabitleri ve önerilmeyenleri (`state.json`), uygulama kullanım puanları (`usage.json`) |
 | `~/.local/state/displays/` | `displays` komutunun hatırladığı monitör yerleri (`state.json`) ve niri'nin okuduğu `niri.kdl` |
 | `~/.local/state/settings/` | Ayarlar uygulamasının yazdıkları: touchpad ve klavye (`niri.kdl`), değiştirilen kısayollar (`shortcuts.json` → `binds.kdl`), kilit süresi ve gece ışığı (`services.env`), terminal saydamlığı ve diğer değerler (`settings.json`). Hızlı ayarlar → Window gaps açıkken `gaps.kdl` |
@@ -721,6 +730,9 @@ theme list                          # presetler (* = geçerli)
 theme pick                          # menüden seç: preset ya da duvar kağıdı (fuzzel) — Super+Shift+T
 theme current                       # geçerli seçim
 theme apply                         # kayıtlı seçimi yeniden uygula
+theme terminal                      # terminal şemaları (* = geçerli)
+theme terminal gruvbox-light        # terminal renkleri (Alacritty, foot); desktop = temanın renkleri
+theme terminal toggle               # terminal: açık ↔ koyu ikiz (ya da doğrudan light / dark)
 ```
 
 Gelen presetler: **sakura** (varsayılan), kanagawa, rose-pine, rose-pine-dawn, catppuccin-mocha,
@@ -743,6 +755,7 @@ hali var). Saatler: `bin/.local/bin/theme` → `DAY_START` / `NIGHT_START` ve ti
 | swaync (bildirimler, panel) | `swaync-client --reload-css`, anında |
 | mako (yedek) | `makoctl reload`, anında |
 | Açık foot pencereleri | Kaçış dizileriyle, anında |
+| Açık Alacritty pencereleri | İçe aktardığı renk dosyasını kendisi izler, anında (yalnızca terminal şeması değişince; bkz. [Terminal renkleri](#terminal-renkleri)) |
 | Yeni foot pencereleri | include ettiği dosyadan |
 | fuzzel, swaylock | Her açılışta dosyayı okur |
 | swaybg | Yalnızca görsel ya da renk değiştiyse yeniden başlar |
@@ -753,7 +766,7 @@ Bütün şablonlar ve presetler aynı adları kullanır:
 
 | Anahtar | Kullanıldığı yer |
 |---|---|
-| `bg` | Ana arka plan (panel, bildirim, başlatıcı, kilit ekranı, terminal) |
+| `bg` | Ana arka plan (panel, bildirim, başlatıcı, kilit ekranı; terminal şeması Desktop colors iken terminal) |
 | `surface` | Bir ton farklı yüzey (overview arka planı) |
 | `overlay` | Seçim, hover, pasif odak halkası |
 | `muted` | Soluk yazı, boş workspace |
@@ -764,7 +777,7 @@ Bütün şablonlar ve presetler aynı adları kullanır:
 | `urgent` | Hata, acil bildirim, kritik pil |
 | `warn` | Uyarı, düşük pil, Caps Lock |
 | `ok` | Şarjda |
-| `color0` … `color15` | Terminalin 16 rengi |
+| `color0` … `color15` | Terminalin 16 rengi (terminal şeması Desktop colors iken; bkz. [Terminal renkleri](#terminal-renkleri)) |
 
 ### Duvar kağıdından renk üretimi nasıl çalışır?
 
@@ -1566,6 +1579,56 @@ Başka bir fonta geçersen:
 
 ---
 
+## Terminal renkleri
+
+Terminalin renkleri masaüstü temasından ayrı seçilir: sistem sakura (koyu) kalırken terminal
+açık olabilir, ya da tersi. Alacritty ve foot ikisi de bu seçimi kullanır.
+
+- **Seçmek:** `Super+S` → Appearance → Terminal → Colors. Üst sırada koyu şemalar, her birinin
+  altında açık ikizi. Tıklayınca açık terminal pencereleri de anında yeni renklere geçer.
+- **Hızlı açık/koyu:** `Alt+Space` → `terminal light` yaz → **Terminal light/dark** geçerli
+  şemanın ikizine geçer. Şemanın adı da aranır (ör. `gruvbox light`).
+- **Bir tuşa bağlamak:** Settings → Shortcuts → **Add shortcut**, komut
+  `~/.local/bin/theme terminal toggle`.
+- **Komut satırından:**
+
+  ```bash
+  theme terminal                     # şemalar (* = geçerli)
+  theme terminal catppuccin-latte    # bir şema
+  theme terminal toggle              # açık ↔ koyu ikiz; light / dark: doğrudan o hali
+  theme terminal desktop             # masaüstü temasının renkleri: tema değişince terminal de değişir
+  ```
+
+| Şema | Hali | İkizi |
+|---|---|---|
+| **Ayu Mirage** (varsayılan; Ptyxis'teki görünüm) | koyu | Ayu Light |
+| **Catppuccin Mocha** | koyu | Catppuccin Latte |
+| **Gruvbox Dark** | koyu | Gruvbox Light |
+| **Desktop colors** | temanınki | yok: `toggle` / `light` / `dark` Ayu'ya geçer |
+
+**Nasıl çalışır:** seçim `~/.local/state/theme/state.json`'da (`"terminal"`). `theme` şemayı
+iki dosyaya yazar: `~/.local/state/theme/alacritty.toml` (Alacritty onu `[general]` →
+`import` ile içe aktarır, dosya değişince açık pencereleri kendisi yeniler) ve
+`~/.local/state/theme/foot.ini` (açık foot pencerelerine kaçış dizileri gider). Masaüstü teması
+ya da duvar kağıdı değişince terminal renkleri değişmez (Desktop colors seçiliyse değişir).
+Repodaki `alacritty.toml`'a `[colors.*]` renkleri yazma: ana dosyadaki değerler içe aktarılanları
+ezer, seçim işlemez.
+
+**Yeni şema eklemek:** tek bir dosya.
+
+```bash
+cp ~/dotfiles/themes/terminal/ayu-mirage.toml ~/dotfiles/themes/terminal/benim.toml
+# benim.toml'u düzenle: name, variant ("dark" ya da "light"), pair (ikizinin dosya adı), [colors]
+theme terminal benim
+```
+
+`[colors]` içinde zorunlu olanlar: `background`, `foreground`, `color0` … `color15`. İsteğe
+bağlı: `cursor`, `cursor_text`, `selection_background`, `selection_foreground`, `url` (yazılmazsa
+yazı ve zemin renginden türetilir). Yeni dosya Settings'te kendiliğinden bir karo olur;
+`~/dotfiles/check.sh` her şemayı foot ve Alacritty için doğrular.
+
+---
+
 ## Terminal saydamlığı
 
 Terminalin zemini yarı saydamdır. Arkada duvar kağıdı bulanık görünür, yazı opak kalır.
@@ -1590,7 +1653,7 @@ Terminalin zemini yarı saydamdır. Arkada duvar kağıdı bulanık görünür, 
     `offset` büyüdükçe daha yumuşak ve ek maliyetsiz; bozulma görülürse `passes`'i artır.
 - **Tamamen opak:** Opacity'yi 100 % yap (Alacritty zaten opak).
 - `theme` renkleri değiştirirken saydamlığı değiştirmez; açık terminaller de saydamlıklarını korur
-  (Alacritty temayı hiç izlemez; renkleri kendi config'indedir).
+  (renkler terminal şemasından gelir, bkz. [Terminal renkleri](#terminal-renkleri)).
 
 ---
 

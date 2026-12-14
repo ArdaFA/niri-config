@@ -9,6 +9,10 @@
   theme auto on|off                wallpaper colors: light by day (07–19), dark in the evening
   theme auto check                 switch light/dark if it is time (theme-auto.timer, login)
   theme list                       list presets (* = current)
+  theme terminal                   list terminal color schemes (* = current)
+  theme terminal <name>            terminal colors (Alacritty, foot): a scheme from
+                                   themes/terminal, or 'desktop' (the desktop theme's colors)
+  theme terminal light|dark|toggle switch the terminal to the light or dark twin of its scheme
   theme pick                       choose a preset or a wallpaper from a menu (fuzzel; Super+Shift+T)
   theme current                    show the current selection
   theme apply                      re-apply the saved selection (runs at login)
@@ -16,7 +20,9 @@
 Flow: palette (preset or wallust) -> themes/templates/* -> files in
 ~/.local/state/theme/ -> running components pick them up: niri and Waybar
 watch their files, mako is reloaded, open foot windows get escape sequences,
-fuzzel and swaylock read the files on every start.
+fuzzel and swaylock read the files on every start. Terminal colors are chosen
+apart from the desktop's: open Alacritty windows reload their imported color
+file, open foot windows get escape sequences.
 """
 # Not: Kullanıcıya görünen metinler (yardım, mesajlar) İngilizce; yorumlar Türkçe.
 
@@ -34,6 +40,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]          # ~/dotfiles
 BIN = Path(__file__).resolve().parent                # session, night-light… burada
 PRESETS = REPO / "themes" / "presets"
+TERMINALS = REPO / "themes" / "terminal"         # terminal renk şemaları
 TEMPLATES = REPO / "themes" / "templates"
 WALLUST_CONFIG = REPO / "themes" / "wallust"
 WALLPAPERS = REPO / "wallpapers"
@@ -47,6 +54,8 @@ SWAYBG_RUNNING = STATE / "swaybg.args"   # çalışan swaybg'nin argümanları
 WALLUST_OUT = Path.home() / ".local" / "state" / "theme" / "wallust.json"
 
 DEFAULT_PRESET = "sakura"
+DEFAULT_TERMINAL = "ayu-mirage"          # Ptyxis görünümü; "desktop" = masaüstü paletinin renkleri
+TERMINAL_TEMPLATES = ("alacritty.toml", "foot.ini")   # `theme terminal` yalnızca bunları yeniden üretir
 DAY_START, NIGHT_START = 7, 19          # auto: bu saatler arasında açık, dışında koyu renkler
 
 UI_KEYS = ("bg", "surface", "overlay", "muted", "subtle", "fg",
@@ -126,6 +135,125 @@ def load_preset(name):
         die(f"cannot read {path.name}: {e}")
     return complete_palette(data.get("ui", {}), data.get("term", {}),
                             data.get("name", name), data.get("variant", "dark"))
+
+
+# ── Terminal renkleri ─────────────────────────────────────────────────────
+# Terminalin (Alacritty, foot) renkleri masaüstününkinden ayrı seçilir: açık ya da koyu bir
+# terminal, temadan bağımsız. Seçim state.json'da "terminal": themes/terminal/<ad>.toml ya da
+# "desktop" (paletin kendi terminal renkleri, eskiden foot'un tek seçeneği). Şablonlar term_*
+# değişkenlerini kullanır.
+
+TERMINAL_OPTIONAL = ("cursor", "cursor_text", "selection_background", "selection_foreground", "url")
+
+
+def terminal_names():
+    return sorted(p.stem for p in TERMINALS.glob("*.toml"))
+
+
+def read_terminal(name):
+    """themes/terminal/<ad>.toml → {name, variant, pair, colors}; okunamaz ya da eksikse ValueError
+    (oturum açılışında bozuk bir şema bütün temayı düşürmesin: çağıran karar verir)."""
+    path = TERMINALS / f"{name}.toml"
+    if "/" in name or not path.is_file():
+        raise ValueError(f"no terminal colors named '{name}'. "
+                         f"Available: {', '.join(terminal_names())}, desktop")
+    try:
+        with path.open("rb") as f:
+            data = tomllib.load(f)
+    except (OSError, tomllib.TOMLDecodeError) as e:
+        raise ValueError(f"cannot read {path.name}: {e}") from None
+    colors = data.get("colors")
+    if not isinstance(colors, dict):
+        raise ValueError(f"{path.name}: no [colors] table")
+    missing = [k for k in ("background", "foreground", *TERM_KEYS) if k not in colors]
+    if missing:
+        raise ValueError(f"{path.name}: missing color(s) in [colors]: {', '.join(missing)}")
+    for key, value in colors.items():
+        if key not in ("background", "foreground", *TERM_KEYS, *TERMINAL_OPTIONAL):
+            raise ValueError(f"{path.name}: unknown key '{key}' in [colors]")
+        if not isinstance(value, str) or not HEX_RE.match(value):
+            raise ValueError(f"{path.name}: '{key}' is not a valid #rrggbb color: {value!r}")
+    variant = data.get("variant", "dark")
+    if variant not in ("dark", "light"):
+        raise ValueError(f"{path.name}: variant must be 'dark' or 'light', not {variant!r}")
+    return {"key": name, "name": str(data.get("name", name)), "variant": variant,
+            "pair": data.get("pair") if isinstance(data.get("pair"), str) else None,
+            "colors": {k: v.lower() for k, v in colors.items()}}
+
+
+def terminal_schemes():
+    """Okunabilen bütün şemalar; açık/koyu ikizler yan yana, önce koyu."""
+    schemes = []
+    for name in terminal_names():
+        try:
+            schemes.append(read_terminal(name))
+        except ValueError as e:
+            print(f"theme: {e}", file=sys.stderr)
+    return sorted(schemes, key=lambda s: (min(s["key"], s["pair"] or s["key"]), s["variant"]))
+
+
+def terminal_values(state, palette):
+    """Şablonların term_* değişkenleri. Seçili şema okunamazsa varsayılana, o da yoksa
+    masaüstü renklerine düşer (uyarıyla; tema yine de uygulanır)."""
+    key = state.get("terminal", DEFAULT_TERMINAL)
+    scheme = None
+    if key != "desktop":
+        for candidate in dict.fromkeys((key, DEFAULT_TERMINAL)):
+            try:
+                scheme = read_terminal(candidate)
+                break
+            except ValueError as e:
+                print(f"theme: {e}", file=sys.stderr)
+    if scheme is None:
+        # foot'un eski renkleriyle birebir: seçim zemini overlay, linkler accent2.
+        c = {"background": palette["bg"], "foreground": palette["fg"],
+             "cursor": palette["cursor"], "selection_background": palette["overlay"],
+             "url": palette["accent2"], **{k: palette[k] for k in TERM_KEYS}}
+        name = f"desktop ({palette['name']})"
+    else:
+        c, name = scheme["colors"], scheme["name"]
+    bg, fg = c["background"], c["foreground"]
+    values = {
+        "term_name": re.sub(r"[^\w .,()+'-]", "_", name),
+        "term_bg": bg, "term_fg": fg,
+        "term_cursor": c.get("cursor", fg),
+        "term_cursor_text": c.get("cursor_text", bg),
+        "term_selection_bg": c.get("selection_background", mix(bg, fg, 0.25)),
+        "term_selection_fg": c.get("selection_foreground", fg),
+        "term_url": c.get("url", c["color4"]),
+    }
+    values.update({f"term_{k}": c[k] for k in TERM_KEYS})
+    return values
+
+
+def terminal_twin(current, want, palette):
+    """light | dark | toggle → şema adı: geçerli şemanın açık/koyu ikizi (pair). "desktop"un ikizi
+    yok: varyantı masaüstü paletinden alınır, geçiş varsayılan şemanın ailesine (Ayu) olur."""
+    scheme = None
+    if current != "desktop":
+        try:
+            scheme = read_terminal(current)
+        except ValueError:
+            pass
+    variant = scheme["variant"] if scheme else palette.get("variant", "dark")
+    if want == "toggle":
+        want = "light" if variant == "dark" else "dark"
+    if want == variant and (scheme or current == "desktop"):
+        return current
+    candidates = [scheme["pair"]] if scheme and scheme["pair"] else []
+    try:
+        default = read_terminal(DEFAULT_TERMINAL)
+        candidates += [DEFAULT_TERMINAL, default["pair"]]
+    except ValueError:
+        pass
+    candidates += terminal_names()
+    for name in dict.fromkeys(c for c in candidates if c):
+        try:
+            if read_terminal(name)["variant"] == want:
+                return name
+        except ValueError:
+            continue
+    die(f"no {want} terminal colors in {TERMINALS}")
 
 
 def wallust_bin():
@@ -272,14 +400,23 @@ def foot_values():
     return {"foot_colors": section, "foot_alpha": f"{opacity / 100:.2f}".rstrip("0").rstrip(".")}
 
 
-def write_outputs(palette, outdir):
-    """themes/templates/ içindeki her şablonu aynı adla outdir'e yazar."""
+def write_outputs(palette, outdir, term, only=None):
+    """themes/templates/ içindeki şablonları (only: yalnızca bu adlar) aynı adla outdir'e yazar.
+    İçeriği değişmeyen dosyaya dokunulmaz: onu izleyen bileşen (niri, Waybar, Alacritty)
+    boşuna yeniden yüklenmesin."""
     outdir.mkdir(parents=True, exist_ok=True)
-    palette = {**palette, **derived_colors(palette), **foot_values()}
+    palette = {**palette, **derived_colors(palette), **foot_values(), **term}
     for template in sorted(TEMPLATES.iterdir()):
-        if template.is_file() and not template.name.startswith("."):
-            write_atomic(outdir / template.name,
-                         render(template.read_text(), palette, template.name))
+        if template.is_file() and not template.name.startswith(".") \
+                and (only is None or template.name in only):
+            target = outdir / template.name
+            text = render(template.read_text(), palette, template.name)
+            try:
+                if target.read_text() == text:
+                    continue
+            except OSError:
+                pass
+            write_atomic(target, text)
 
 
 # ── Çalışan bileşenleri yenileme ──────────────────────────────────────────
@@ -340,12 +477,14 @@ def foot_terminals_ps():
     return {f"/dev/{r[3]}" for r in rows if r[1] in foot_pids and r[3].startswith("pts/")}
 
 
-def update_foot(palette):
+def update_foot(term):
+    """Açık foot pencerelerine yeni terminal renkleri (term_*). Alacritty'ye gerekmez: renk
+    dosyasını içe aktarır (import) ve değişince kendisi yeniden okur."""
     st = "\033\\"
-    seq = "".join(f"\033]4;{i};{palette[f'color{i}']}{st}" for i in range(16))
-    seq += (f"\033]10;{palette['fg']}{st}\033]11;{palette['bg']}{st}"
-            f"\033]12;{palette['cursor']}{st}"
-            f"\033]17;{palette['overlay']}{st}\033]19;{palette['fg']}{st}")
+    seq = "".join(f"\033]4;{i};{term[f'term_color{i}']}{st}" for i in range(16))
+    seq += (f"\033]10;{term['term_fg']}{st}\033]11;{term['term_bg']}{st}"
+            f"\033]12;{term['term_cursor']}{st}"
+            f"\033]17;{term['term_selection_bg']}{st}\033]19;{term['term_selection_fg']}{st}")
     for tty in foot_terminals():
         try:
             fd = os.open(tty, os.O_WRONLY | os.O_NOCTTY | os.O_NONBLOCK)
@@ -359,7 +498,7 @@ def update_foot(palette):
             os.close(fd)
 
 
-def reload_components(palette):
+def reload_components(palette, term):
     # niri: include ettiği dosyayı kendisi izler.
     # Waybar: reload_style_on_change ile @import ettiği renk dosyasını kendisi izler.
     #   Ona `reload`/SIGUSR2 gönderilmez: Waybar 0.14 bu sinyalde eski barları kapatmadan
@@ -383,14 +522,15 @@ def reload_components(palette):
             running = ""
         if not swaybg_active or running != json.dumps(swaybg_args(palette)):
             session("restart", "swaybg")
-    update_foot(palette)
+    update_foot(term)
 
 
 # ── Uygulama ──────────────────────────────────────────────────────────────
 
 def apply(palette, state, reload=True):
     STATE.mkdir(parents=True, exist_ok=True)
-    write_outputs(palette, STATE)
+    term = terminal_values(state, palette)
+    write_outputs(palette, STATE, term)
     write_atomic(PALETTE_FILE, json.dumps(palette, indent=2) + "\n")
 
     wallpaper = state.get("wallpaper")
@@ -405,7 +545,7 @@ def apply(palette, state, reload=True):
 
     write_atomic(STATE_FILE, json.dumps(state, indent=2) + "\n")
     if reload:
-        reload_components(palette)
+        reload_components(palette, term)
     print(f"theme: {palette['name']}")
 
 
@@ -492,6 +632,32 @@ def cmd_auto(args):
     if want:
         state["variant"] = want
         apply(palette_from_wallpaper(state["wallpaper"], want), state)
+
+
+def cmd_terminal(args):
+    state = load_state()
+    current = state.get("terminal", DEFAULT_TERMINAL)
+    if args.name is None:
+        for scheme in terminal_schemes():
+            mark = "*" if scheme["key"] == current else " "
+            print(f"{mark} {scheme['key']:<20} {scheme['name']} ({scheme['variant']})")
+        print(f"{'*' if current == 'desktop' else ' '} {'desktop':<20} the desktop theme's colors")
+        return
+    palette = palette_for_state(state)
+    name = args.name
+    if name in ("light", "dark", "toggle"):
+        name = terminal_twin(current, name, palette)
+    elif name != "desktop":
+        try:
+            read_terminal(name)
+        except ValueError as e:
+            die(str(e))
+    state["terminal"] = name
+    term = terminal_values(state, palette)
+    write_outputs(palette, STATE, term, only=TERMINAL_TEMPLATES)
+    write_atomic(STATE_FILE, json.dumps(state, indent=2) + "\n")
+    update_foot(term)
+    print(f"theme: terminal {term['term_name']}")
 
 
 def cmd_list(args):
@@ -597,8 +763,15 @@ def cmd_swaybg(args):
 
 
 def cmd_render(args):
-    """check.sh için: bir preseti verilen klasöre üretir, hiçbir şeyi yenilemez."""
-    write_outputs(load_preset(args.name), Path(args.outdir))
+    """check.sh için: bir preseti (ve terminal şemasını) verilen klasöre üretir, hiçbir şeyi
+    yenilemez. Şema okunamazsa hata: oturumdaki gibi sessizce varsayılana düşmez."""
+    if args.terminal != "desktop":
+        try:
+            read_terminal(args.terminal)
+        except ValueError as e:
+            die(str(e))
+    palette = load_preset(args.name)
+    write_outputs(palette, Path(args.outdir), terminal_values({"terminal": args.terminal}, palette))
 
 
 def main():
@@ -629,6 +802,11 @@ def main():
     p.add_argument("action", choices=("on", "off", "check"))
     p.set_defaults(func=cmd_auto)
 
+    p = sub.add_parser("terminal", help="terminal colors (Alacritty, foot): list or choose")
+    p.add_argument("name", nargs="?",
+                   help="a scheme in themes/terminal, 'desktop', or light | dark | toggle")
+    p.set_defaults(func=cmd_terminal)
+
     sub.add_parser("list", help="list presets").set_defaults(func=cmd_list)
     sub.add_parser("pick", help="choose a preset or a wallpaper from a menu (fuzzel)").set_defaults(func=cmd_pick)
     sub.add_parser("current", help="show the current selection").set_defaults(func=cmd_current)
@@ -640,6 +818,7 @@ def main():
     p = sub.add_parser("render")
     p.add_argument("name")
     p.add_argument("outdir")
+    p.add_argument("--terminal", default="desktop")
     p.set_defaults(func=cmd_render)
 
     args = parser.parse_args()

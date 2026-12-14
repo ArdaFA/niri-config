@@ -524,6 +524,7 @@ except (ValueError, ImportError):
 BIN = Path(__file__).resolve().parent              # theme, displays, settings… burada
 REPO = BIN.parents[2]
 PRESETS = REPO / "themes/presets"
+TERMINAL_SCHEMES = REPO / "themes/terminal"
 WALLPAPERS = REPO / "wallpapers"
 STATE_HOME = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
 THEME_STATE = STATE_HOME / "theme"
@@ -1875,6 +1876,22 @@ class Launcher:
             add("Colors from wallpaper", "Color theme", ("preferences-desktop-theme-symbolic",),
                 "theme palette wallust generate", lambda: spawn(BIN / "theme", "wallpaper", current),
                 "Apply")
+        # Terminal renkleri (Alacritty, foot): masaüstü temasından ayrı.
+        term_icons = ("utilities-terminal-symbolic", "utilities-terminal")
+        for path in sorted(TERMINAL_SCHEMES.glob("*.toml")):
+            try:
+                data = tomllib.loads(path.read_text())
+            except (OSError, tomllib.TOMLDecodeError):
+                continue
+            add(data.get("name", path.stem), "Terminal colors", term_icons,
+                f"terminal colors scheme palette alacritty foot {data.get('variant', '')}",
+                lambda key=path.stem: spawn(BIN / "theme", "terminal", key), "Apply")
+        add("Terminal: desktop colors", "Terminal colors", term_icons,
+            "terminal colors scheme palette alacritty foot same as theme desktop",
+            lambda: spawn(BIN / "theme", "terminal", "desktop"), "Apply")
+        add("Terminal light/dark", "Terminal colors", term_icons,
+            "terminal colors switch toggle light dark mode day night acik koyu alacritty foot",
+            lambda: spawn(BIN / "theme", "terminal", "toggle"), "Switch")
         try:
             walls = sorted(f for f in WALLPAPERS.iterdir()
                            if f.is_file() and f.suffix.lower() in IMAGE_SUFFIXES)

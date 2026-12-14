@@ -173,12 +173,25 @@ swaylock_conf() {
     return $bad
 }
 
-# Alacritty'nin config kontrol seçeneği yok: TOML olarak ayrıştırılır.
-# Renkler config'in içinde olduğundan (import yok) ana dosyayı denetlemek yeterli.
+# Alacritty'nin config kontrol seçeneği yok: TOML olarak ayrıştırılır. Renkler `theme`'in
+# ürettiği dosyada (import); o dosya presetler ve terminal şemalarıyla birlikte denetlenir.
 alacritty_toml() {
     python3 -I - "$1" <<'EOF'
 import sys, tomllib
 tomllib.load(open(sys.argv[1], "rb"))
+EOF
+}
+
+# Üretilen renk dosyası: geçerli TOML, her renk #rrggbb, normal/bright 8'er renk.
+alacritty_colors() {
+    python3 -I - "$1" <<'EOF'
+import re, sys, tomllib
+c = tomllib.load(open(sys.argv[1], "rb"))["colors"]
+names = ("black", "red", "green", "yellow", "blue", "magenta", "cyan", "white")
+values = [c["primary"]["background"], c["primary"]["foreground"], *c["cursor"].values(),
+          *c["selection"].values(), *(c[g][n] for g in ("normal", "bright") for n in names)]
+bad = [v for v in values if not re.fullmatch(r"#[0-9a-f]{6}", v)]
+sys.exit(f"not #rrggbb: {bad}" if bad else 0)
 EOF
 }
 
@@ -204,6 +217,25 @@ presets() {
         gtk_css "$out/panel.css" || { echo "$preset: panel.css invalid"; rc=1; }
         gtk4_css "$out/swaync.css" || { echo "$preset: swaync.css invalid"; rc=1; }
         swaylock_conf "$out/swaylock.conf" || { echo "$preset: swaylock.conf invalid"; rc=1; }
+        alacritty_colors "$out/alacritty.toml" || { echo "$preset: alacritty.toml invalid"; rc=1; }
+    done
+    return $rc
+}
+
+# Terminal şemaları (themes/terminal): her biri foot ve Alacritty dosyasına dönüşebilmeli.
+terminal_schemes() {
+    local tmp scheme rc=0
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' RETURN
+    for scheme in "$DOTFILES"/themes/terminal/*.toml; do
+        scheme=$(basename "$scheme" .toml)
+        local out="$tmp/$scheme"
+        if ! "$DOTFILES/bin/.local/bin/theme" render sakura "$out" --terminal "$scheme"; then
+            rc=1; continue
+        fi
+        foot --check-config -c "$out/foot.ini" >/dev/null 2>&1 \
+            || { echo "$scheme: foot.ini invalid"; rc=1; }
+        alacritty_colors "$out/alacritty.toml" || { echo "$scheme: alacritty.toml invalid"; rc=1; }
     done
     return $rc
 }
@@ -253,6 +285,7 @@ check "force quit rules"  python3 -I "$DOTFILES/bin/.local/bin/force-quit" selft
 check "session services"  python3 -I "$DOTFILES/bin/.local/bin/session" selftest
 check_if desktop-file-validate "desktop entries" desktop-file-validate "$DOTFILES"/bin/.local/share/applications/*.desktop
 check "presets"           presets
+check "terminal colors"   terminal_schemes
 check_if systemd-analyze "systemd units" units
 if installed_here; then
     check "installed links"   links
