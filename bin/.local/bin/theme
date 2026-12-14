@@ -22,7 +22,8 @@ Flow: palette (preset or wallust) -> themes/templates/* -> files in
 watch their files, mako is reloaded, open foot windows get escape sequences,
 fuzzel and swaylock read the files on every start. Terminal colors are chosen
 apart from the desktop's: open Alacritty windows reload their imported color
-file, open foot windows get escape sequences.
+file (theme touches alacritty.toml so windows opened before the import was
+there reload too), open foot windows get escape sequences.
 """
 # Not: Kullanıcıya görünen metinler (yardım, mesajlar) İngilizce; yorumlar Türkçe.
 
@@ -50,6 +51,8 @@ STATE_FILE = STATE / "state.json"        # kalıcı seçim
 PALETTE_FILE = STATE / "palette.json"    # son uygulanan palet
 WALLPAPER_LINK = STATE / "wallpaper"     # swaybg'nin gösterdiği görsel (symlink)
 SWAYBG_RUNNING = STATE / "swaybg.args"   # çalışan swaybg'nin argümanları
+ALACRITTY_CONFIG = (Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+                    / "alacritty" / "alacritty.toml")
 # wallust'ın yazdığı ham palet; themes/wallust/wallust.toml'daki hedefle aynı olmalı.
 WALLUST_OUT = Path.home() / ".local" / "state" / "theme" / "wallust.json"
 
@@ -403,8 +406,9 @@ def foot_values():
 def write_outputs(palette, outdir, term, only=None):
     """themes/templates/ içindeki şablonları (only: yalnızca bu adlar) aynı adla outdir'e yazar.
     İçeriği değişmeyen dosyaya dokunulmaz: onu izleyen bileşen (niri, Waybar, Alacritty)
-    boşuna yeniden yüklenmesin."""
+    boşuna yeniden yüklenmesin. Döndürür: yazılan (değişen) dosyaların adları."""
     outdir.mkdir(parents=True, exist_ok=True)
+    changed = set()
     palette = {**palette, **derived_colors(palette), **foot_values(), **term}
     for template in sorted(TEMPLATES.iterdir()):
         if template.is_file() and not template.name.startswith(".") \
@@ -417,6 +421,8 @@ def write_outputs(palette, outdir, term, only=None):
             except OSError:
                 pass
             write_atomic(target, text)
+            changed.add(template.name)
+    return changed
 
 
 # ── Çalışan bileşenleri yenileme ──────────────────────────────────────────
@@ -477,9 +483,21 @@ def foot_terminals_ps():
     return {f"/dev/{r[3]}" for r in rows if r[1] in foot_pids and r[3].startswith("pts/")}
 
 
+def nudge_alacritty():
+    """Açık Alacritty pencereleri renk dosyasını (alacritty.toml'un içe aktardığı) yeniden okusun.
+    Alacritty hangi dosyaları izleyeceğine açılırken karar verir: o sırada içe aktarma satırı
+    ya da renk dosyası yoksa (bu özellikten önce açılmış pencere, ilk kurulum) dosya değişse de
+    yenilenmez. Ana ayar dosyasının zamanını güncellemek bunu her zaman izlenen dosya üzerinden
+    yaptırır; Alacritty yeniden yüklerken içe aktarılanı da baştan okur."""
+    try:
+        os.utime(ALACRITTY_CONFIG)
+    except OSError:
+        pass
+
+
 def update_foot(term):
-    """Açık foot pencerelerine yeni terminal renkleri (term_*). Alacritty'ye gerekmez: renk
-    dosyasını içe aktarır (import) ve değişince kendisi yeniden okur."""
+    """Açık foot pencerelerine yeni terminal renkleri (term_*). Alacritty'ye OSC gerekmez:
+    renk dosyasını içe aktarır, nudge_alacritty() yeniden okutur."""
     st = "\033\\"
     seq = "".join(f"\033]4;{i};{term[f'term_color{i}']}{st}" for i in range(16))
     seq += (f"\033]10;{term['term_fg']}{st}\033]11;{term['term_bg']}{st}"
@@ -498,7 +516,7 @@ def update_foot(term):
             os.close(fd)
 
 
-def reload_components(palette, term):
+def reload_components(palette, term, changed=()):
     # niri: include ettiği dosyayı kendisi izler.
     # Waybar: reload_style_on_change ile @import ettiği renk dosyasını kendisi izler.
     #   Ona `reload`/SIGUSR2 gönderilmez: Waybar 0.14 bu sinyalde eski barları kapatmadan
@@ -522,6 +540,8 @@ def reload_components(palette, term):
             running = ""
         if not swaybg_active or running != json.dumps(swaybg_args(palette)):
             session("restart", "swaybg")
+    if "alacritty.toml" in changed:
+        nudge_alacritty()
     update_foot(term)
 
 
@@ -530,7 +550,7 @@ def reload_components(palette, term):
 def apply(palette, state, reload=True):
     STATE.mkdir(parents=True, exist_ok=True)
     term = terminal_values(state, palette)
-    write_outputs(palette, STATE, term)
+    changed = write_outputs(palette, STATE, term)
     write_atomic(PALETTE_FILE, json.dumps(palette, indent=2) + "\n")
 
     wallpaper = state.get("wallpaper")
@@ -545,7 +565,7 @@ def apply(palette, state, reload=True):
 
     write_atomic(STATE_FILE, json.dumps(state, indent=2) + "\n")
     if reload:
-        reload_components(palette, term)
+        reload_components(palette, term, changed)
     print(f"theme: {palette['name']}")
 
 
@@ -656,6 +676,7 @@ def cmd_terminal(args):
     term = terminal_values(state, palette)
     write_outputs(palette, STATE, term, only=TERMINAL_TEMPLATES)
     write_atomic(STATE_FILE, json.dumps(state, indent=2) + "\n")
+    nudge_alacritty()       # dosya aynı kalsa da: aynı şemayı yeniden seçmek pencereleri düzeltsin
     update_foot(term)
     print(f"theme: terminal {term['term_name']}")
 

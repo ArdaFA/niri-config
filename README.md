@@ -1608,8 +1608,11 @@ açık olabilir, ya da tersi. Alacritty ve foot ikisi de bu seçimi kullanır.
 
 **Nasıl çalışır:** seçim `~/.local/state/theme/state.json`'da (`"terminal"`). `theme` şemayı
 iki dosyaya yazar: `~/.local/state/theme/alacritty.toml` (Alacritty onu `[general]` →
-`import` ile içe aktarır, dosya değişince açık pencereleri kendisi yeniler) ve
-`~/.local/state/theme/foot.ini` (açık foot pencerelerine kaçış dizileri gider). Masaüstü teması
+`import` ile içe aktarır) ve `~/.local/state/theme/foot.ini` (açık foot pencerelerine kaçış
+dizileri gider). Alacritty hangi dosyaları izleyeceğine pencere açılırken karar verir; renk
+dosyası o sırada yoksa ya da pencere bu özellikten önce açılmışsa onu izlemez. Bu yüzden
+`theme` her seçimden sonra ana `alacritty.toml`'un zamanını da günceller (`touch`): Alacritty
+ana dosyayı her zaman izler, onu yeniden yüklerken renk dosyasını da baştan okur. Masaüstü teması
 ya da duvar kağıdı değişince terminal renkleri değişmez (Desktop colors seçiliyse değişir).
 Repodaki `alacritty.toml`'a `[colors.*]` renkleri yazma: ana dosyadaki değerler içe aktarılanları
 ezer, seçim işlemez.
